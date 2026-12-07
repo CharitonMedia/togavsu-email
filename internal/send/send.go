@@ -438,6 +438,12 @@ func (s *Sender) System(ctx context.Context, sm SystemMail) (Result, error) {
 	}
 	o := store.Outbound{AccountID: acct.ID, Kind: "system", IdempotencyKey: "system:" + sm.ID, To: to, Subject: sm.Subject, BodyText: sm.Text,
 		BodySHA256: mailparse.Sum([]byte(sm.Text)), SystemKind: sm.Kind}
+	// Built before the row is claimed, so a message that cannot be built never leaves a
+	// queued row behind.
+	raw, err := Build(Message{From: acct.Address, To: to, Subject: sm.Subject, Text: sm.Text, MessageID: newMessageID(acct.Address), Date: s.now(), Attachments: atts})
+	if err != nil {
+		return Result{}, err
+	}
 	existing, err := s.Store.BeginOutbound(ctx, &o)
 	if err != nil {
 		return Result{}, err
@@ -458,16 +464,17 @@ func (s *Sender) System(ctx context.Context, sm SystemMail) (Result, error) {
 			return Result{}, ErrInProgress
 		}
 	}
-	raw, err := Build(Message{From: acct.Address, To: to, Subject: sm.Subject, Text: sm.Text, MessageID: newMessageID(acct.Address), Date: s.now(), Attachments: atts})
-	if err != nil {
-		return Result{}, err
-	}
 	ref, err := s.deliver(ctx, acct, raw, provider.Envelope{From: acct.Address, To: to})
+	// Repeats get 409 while the row is queued, so the row is finished even if the caller
+	// hung up: a row left queued would refuse every retry.
+	done := context.WithoutCancel(ctx)
 	if err != nil {
-		_ = s.Store.FinishOutbound(ctx, o.ID, "failed", "", err.Error(), false)
+		if ferr := s.Store.FinishOutbound(done, o.ID, "failed", "", err.Error(), false); ferr != nil {
+			return Result{}, ferr
+		}
 		return Result{Status: "failed", OutboundID: o.ID, Error: err.Error()}, fmt.Errorf("%w: %v", ErrFailed, err)
 	}
-	if err := s.Store.FinishOutbound(ctx, o.ID, "sent", ref, "", true); err != nil {
+	if err := s.Store.FinishOutbound(done, o.ID, "sent", ref, "", true); err != nil {
 		return Result{}, err
 	}
 	return Result{Status: "sent", OutboundID: o.ID, ProviderRef: ref, AccountID: acct.ID}, nil

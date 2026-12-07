@@ -2,6 +2,7 @@ package email_test
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -19,6 +20,7 @@ import (
 	email "github.com/CharitonMedia/togavsu-email"
 	"github.com/CharitonMedia/togavsu-email/internal/fakecore"
 	"github.com/CharitonMedia/togavsu-email/internal/server"
+	"github.com/CharitonMedia/togavsu-email/internal/webhook"
 )
 
 const jordanAddr = "jordan@firm.example.test"
@@ -281,6 +283,31 @@ func TestMODEML42RepeatWhileSendingOrFailed(t *testing.T) {
 		t.Fatalf("replay: %d %s", code, b)
 	}
 	sent(2)
+}
+
+// MOD-EML-42, caller hangs up: when the caller goes away during the send, the row is
+// still finished, so a retry with the same id sends the mail instead of getting 409.
+func TestMODEML42CallerHangsUpDuringSend(t *testing.T) {
+	e := newEnv(t)
+	a := e.connect(e.admin, "filing", filingAddr)
+	e.json(http.StatusOK, http.MethodPost, "/api/accounts/"+a.ID+"/system-mail", e.admin, map[string]any{}, nil)
+	id := "mail-" + randomHex(4)
+	body := systemBody(id)
+	box := e.box(filingAddr)
+	ctx, cancel := context.WithCancel(context.Background())
+	box.BeforeSend = func() { cancel(); box.FailSend = context.Canceled }
+	req := httptest.NewRequest(http.MethodPost, "/system-mail", bytes.NewReader(body)).WithContext(ctx)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(webhook.SignatureHeader, webhook.Sign(e.hook, e.now(), body))
+	req.Header.Set("Idempotency-Key", id)
+	e.h.ServeHTTP(httptest.NewRecorder(), req)
+	box.BeforeSend, box.FailSend = nil, nil
+	if code, b := e.signed("/system-mail", body, http.Header{"Idempotency-Key": {id}}); code != http.StatusAccepted {
+		t.Fatalf("retry after the caller hung up: %d %s", code, b)
+	}
+	if n := len(box.SentMessages()); n != 1 {
+		t.Fatalf("sent %d", n)
+	}
 }
 
 // MOD-EML-43: a bad signature is 401 and sends nothing.
