@@ -5,7 +5,8 @@ import (
 )
 
 // app.js: the frames' small script. Pages work as plain forms without it; it adds the
-// Defer all confirmation and opens OAuth consent pages in their own window.
+// Defer all confirmation and opens OAuth consent pages in their own window, sending the
+// page's frame CSRF token with that JSON post.
 const appScript = `(function () {
   "use strict";
   document.addEventListener("submit", function (e) {
@@ -24,8 +25,13 @@ const appScript = `(function () {
   });
   function start(body) {
     var ctx = new URLSearchParams(window.location.search).get("context") || "";
+    // The core refuses a signed-in frame write without this page's frame CSRF token,
+    // which the page's forms carry in their hidden csrf field; a JSON post sends it as
+    // the X-CSRF-Token header.
+    var tok = document.querySelector('input[name="csrf"]');
+    delete body.csrf;
     fetch(window.location.pathname.replace(/\/[^\/]*$/, "") + "/api/oauth/start?context=" + encodeURIComponent(ctx), {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
+      method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": tok ? tok.value : "" }, body: JSON.stringify(body)
     }).then(function (r) { return r.json(); }).then(function (res) {
       if (res.url) { window.open(res.url, "_blank", "noopener"); } else { window.alert(res.detail || "The sign-in could not start."); }
     });

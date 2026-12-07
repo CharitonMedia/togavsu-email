@@ -514,7 +514,8 @@ func (c *Core) verify(w http.ResponseWriter, _ *http.Request, a actor) {
 
 func (c *Core) settings(w http.ResponseWriter, _ *http.Request, _ actor) {
 	keys := []string{"google_client_id", "google_client_secret", "microsoft_client_id", "microsoft_client_secret", "microsoft_tenant", "firm_domains",
-		"poll_minutes", "backfill_days", "case_number_patterns", "court_ai_pick", "summary_recipients", "summary_interval_minutes", "sending_disabled"}
+		"poll_minutes", "backfill_days", "case_number_patterns", "court_ai_pick", "summary_recipients", "summary_interval_minutes", "sending_disabled",
+		"imap_host", "smtp_host"}
 	defaults, err := pkgfiles.Defaults()
 	if err != nil {
 		problem(w, http.StatusInternalServerError, "internal", err.Error())

@@ -67,7 +67,9 @@ type Module struct {
 // New wires the module.
 func New(c Config) *Module {
 	if c.HTTP == nil {
-		c.HTTP = http.DefaultClient
+		// The supervisor's HTTP_PROXY/HTTPS_PROXY send Gmail and Microsoft calls through
+		// the core's proxy; NO_PROXY keeps calls to the core itself direct.
+		c.HTTP = modulekit.HTTPClient()
 	}
 	if c.Now == nil {
 		c.Now = time.Now

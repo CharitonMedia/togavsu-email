@@ -32,10 +32,6 @@ const (
 	Skew = five * minute
 	// oauthStateTTL: an OAuth state row lives 10 minutes (spec, oauth_states).
 	oauthStateTTL = ten * minute
-	// imapsPort, submissionPort: the IANA ports for IMAP over TLS (RFC 8314) and mail
-	// submission (RFC 6409), an IMAP account's defaults when none is given.
-	imapsPort      = hundred*ten - ten + two + one
-	submissionPort = five*hundred + sixty + ten + ten + five + two
 	// uuidG1 to uuidG4 end the groups of a UUID's 8-4-4-4-12 hex text; uuidEnd ends it.
 	uuidG1  = two * two * two
 	uuidG2  = uuidG1 + two + two

@@ -21,10 +21,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -130,6 +133,15 @@ func (k *kcore) decide(decline ...string) coretest.Resp {
 		}
 		ds = append(ds, map[string]string{"scope": p.Scope, "decision": d})
 	}
+	// The manifest's network entries are decided beside the scopes, under the scope
+	// names the core gives them (MODULE-KIT, Network access); all are approved.
+	for _, n := range modulekit.Network(m) {
+		scope := "network:" + n.Host + ":" + strconv.Itoa(n.Port)
+		if n.HostSetting != "" {
+			scope = "network-setting:" + n.HostSetting + ":" + strconv.Itoa(n.Port)
+		}
+		ds = append(ds, map[string]string{"scope": scope, "decision": "approve"})
+	}
 	return k.Admin.Do(http.MethodPost, "/api/v1/modules/"+email.ID+"/permissions", map[string]any{"decisions": ds})
 }
 
@@ -150,7 +162,27 @@ func (k *kcore) page(who, method, path string, body any) coretest.Resp {
 	if strings.Contains(path, "?") {
 		sep = "&"
 	}
-	return k.user(who).Do(method, "/m/"+email.ID+path+sep+"context="+url.QueryEscape(k.token(who, "")), body)
+	full := "/m/" + email.ID + path + sep + "context=" + url.QueryEscape(k.token(who, ""))
+	if method == http.MethodGet || method == http.MethodHead {
+		return k.user(who).Do(method, full, body)
+	}
+	// A signed-in frame write carries the frame's own CSRF token, as the browser sends
+	// it from the page's hidden csrf field; the core refuses its core-wide token there.
+	return k.user(who).Do(method, full, body, "X-CSRF-Token", k.frameCSRF(who))
+}
+
+var csrfField = regexp.MustCompile(`name="csrf" value="([^"]+)"`)
+
+// frameCSRF opens the Mail accounts frame as who through the core and reads the frame
+// CSRF token the page's forms carry (the core hands it to the module on the GET).
+func (k *kcore) frameCSRF(who string) string {
+	k.t.Helper()
+	r := k.page(who, http.MethodGet, "/accounts", nil)
+	m := csrfField.FindStringSubmatch(r.Body)
+	if r.Code != http.StatusOK || m == nil {
+		k.t.Fatalf("no frame CSRF token on the accounts page: %d %s", r.Code, r.Body)
+	}
+	return html.UnescapeString(m[1])
 }
 
 // direct calls the module's own server (the deployment), as the core's webhooks reach

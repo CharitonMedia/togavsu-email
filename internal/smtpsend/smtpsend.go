@@ -12,6 +12,8 @@ import (
 	"net/smtp"
 	"net/textproto"
 	"strconv"
+
+	"github.com/CharitonMedia/togavsu/pkg/modulekit"
 )
 
 // ErrNoTLS is a server that offers no STARTTLS on a port that needs it.
@@ -50,18 +52,20 @@ func Send(ctx context.Context, s Server, from string, to []string, raw []byte) e
 		return errors.New("smtpsend: no recipients")
 	}
 	addr := net.JoinHostPort(s.Host, strconv.Itoa(s.Port))
-	var d net.Dialer
-	var conn net.Conn
-	var err error
-	implicit := s.Implicit || s.Port == submissionsPort
-	if implicit {
-		td := tls.Dialer{NetDialer: &d, Config: s.tlsConfig()}
-		conn, err = td.DialContext(ctx, "tcp", addr)
-	} else {
-		conn, err = d.DialContext(ctx, "tcp", addr)
-	}
+	// The module network's only way out is the core's proxy, LAN servers included;
+	// TLS, from the start or by STARTTLS, runs end to end inside the tunnel.
+	conn, err := modulekit.DialProxy(ctx, &net.Dialer{}, addr)
 	if err != nil {
 		return err
+	}
+	implicit := s.Implicit || s.Port == submissionsPort
+	if implicit {
+		tc := tls.Client(conn, s.tlsConfig())
+		if err := tc.HandshakeContext(ctx); err != nil {
+			conn.Close()
+			return ctxErr(ctx, err)
+		}
+		conn = tc
 	}
 	if dl, ok := ctx.Deadline(); ok {
 		_ = conn.SetDeadline(dl)

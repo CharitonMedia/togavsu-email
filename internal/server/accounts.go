@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/CharitonMedia/togavsu-email/internal/config"
 	"github.com/CharitonMedia/togavsu-email/internal/mailbox"
 	"github.com/CharitonMedia/togavsu-email/internal/oauth"
 	"github.com/CharitonMedia/togavsu-email/internal/provider"
@@ -141,24 +142,40 @@ func (s *Server) connectIMAP(w http.ResponseWriter, r *http.Request, v Viewer) e
 	if !send.ValidAddress(a.Address) {
 		return fail(http.StatusBadRequest, "validation_failed", "address is not a valid email address")
 	}
-	if b.IMAPHost == "" || b.SMTPHost == "" || b.Login == "" || b.Password == "" {
-		return fail(http.StatusBadRequest, "validation_failed", "IMAP host, SMTP host, login and password are required")
+	if b.Login == "" || b.Password == "" {
+		return fail(http.StatusBadRequest, "validation_failed", "login and password are required")
 	}
-	sec := func(v, def string) string {
-		if v == "" {
-			return def
+	st, err := s.Settings(ctx)
+	if err != nil {
+		return err
+	}
+	// The core's proxy reaches only the firm's admin-set IMAP and SMTP servers, so an
+	// account takes those hosts (the default) and may not name another.
+	imapSrv, smtpSrv := st.IMAPServer(), st.SMTPServer()
+	for _, m := range []config.MailServer{imapSrv, smtpSrv} {
+		if _, _, err := m.Server(); err != nil {
+			return fail(http.StatusConflict, "not_configured", err.Error())
 		}
-		return v
 	}
-	a.IMAPHost, a.IMAPPort, a.IMAPSecurity = strings.TrimSpace(b.IMAPHost), b.IMAPPort, sec(b.IMAPSecurity, "tls")
-	a.SMTPHost, a.SMTPPort, a.SMTPSecurity = strings.TrimSpace(b.SMTPHost), b.SMTPPort, sec(b.SMTPSecurity, "starttls")
+	pick := func(m config.MailServer, host string, port int, security string) (string, int, string, error) {
+		if host = strings.TrimSpace(host); host == "" {
+			host, _, _ = m.Server()
+		}
+		if port == zero {
+			port = m.DefaultPort()
+		}
+		if security == "" {
+			security = m.DefaultSecurity(port)
+		}
+		return host, port, security, m.Check(host, port)
+	}
+	if a.IMAPHost, a.IMAPPort, a.IMAPSecurity, err = pick(imapSrv, b.IMAPHost, b.IMAPPort, b.IMAPSecurity); err != nil {
+		return fail(http.StatusBadRequest, "validation_failed", err.Error())
+	}
+	if a.SMTPHost, a.SMTPPort, a.SMTPSecurity, err = pick(smtpSrv, b.SMTPHost, b.SMTPPort, b.SMTPSecurity); err != nil {
+		return fail(http.StatusBadRequest, "validation_failed", err.Error())
+	}
 	a.Login = b.Login
-	if a.IMAPPort == zero {
-		a.IMAPPort = imapsPort
-	}
-	if a.SMTPPort == zero {
-		a.SMTPPort = submissionPort
-	}
 	for _, x := range []string{a.IMAPSecurity, a.SMTPSecurity} {
 		if x != "tls" && x != "starttls" {
 			return fail(http.StatusBadRequest, "validation_failed", "security is tls or starttls")

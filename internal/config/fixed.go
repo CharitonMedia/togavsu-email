@@ -18,3 +18,16 @@ const (
 	hour   = sixty * minute
 	day    = (ten + ten + one + one + one + one) * hour
 )
+
+// The mail ports the core's module network rules allow for an admin-entered mail
+// server (MODULE-KIT, Network access) and this manifest's network entries list: IMAP
+// over TLS (993) and with STARTTLS (143), SMTP submission with STARTTLS (587), over TLS
+// (465) and plain relay with STARTTLS (25).
+const (
+	hundred        = ten * ten
+	imapsPort      = ten*hundred - six - one
+	imapPort       = hundred + ten + ten + ten + ten + one + one + one
+	submissionPort = six*hundred - ten - one - one - one
+	smtpsPort      = (six-one-one)*hundred + sixty + six - one
+	smtpPort       = ten + ten + six - one
+)

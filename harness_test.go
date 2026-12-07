@@ -104,6 +104,8 @@ func newEnv(t *testing.T) *env {
 		return row, nil
 	}
 	core.Settings["firm_domains"] = firmDomain
+	// The firm's mail server, as the admin saves it; IMAP accounts must use it.
+	core.Settings["imap_host"], core.Settings["smtp_host"] = testmail.Loopback, testmail.Loopback
 	e.admin = core.AddUser("Avery Admin", "admin")
 	e.attorney = core.AddUser("Jordan Attorney", "attorney")
 	e.staff = core.AddUser("Sam Staff", "staff")

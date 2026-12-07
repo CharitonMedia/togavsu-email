@@ -24,6 +24,10 @@ func server(t *testing.T, implicit, starttls bool) (*testmail.SMTPServer, Server
 	t.Cleanup(ts.Close)
 	ts.User, ts.Password = "clerk@firm.test", fakeSecret()
 	testmail.MustLoopback(testmail.Loopback)
+	// Send reaches the server only through the core's proxy, as on the module network.
+	p := testmail.NewProxy()
+	t.Cleanup(p.Close)
+	t.Setenv("HTTPS_PROXY", p.URL)
 	return ts, Server{Host: testmail.Loopback, Port: ts.Port, Login: ts.User, Password: ts.Password, TLSConfig: ccfg}
 }
 
@@ -87,5 +91,34 @@ func TestCancelledContext(t *testing.T) {
 	cancel()
 	if err := Send(ctx, s, "clerk@firm.test", []string{"a@client.test"}, []byte(raw)); !errors.Is(err, context.Canceled) {
 		t.Fatalf("want context.Canceled, got %v", err)
+	}
+}
+
+// Send reaches the server through the core's proxy for STARTTLS and for implicit TLS
+// (465 or smtp_security tls), and connects to nothing when no proxy is configured.
+func TestSendDialsThroughTheCoreProxy(t *testing.T) {
+	for _, implicit := range []bool{false, true} {
+		ts, s := server(t, implicit, !implicit)
+		s.Implicit = implicit
+		p := testmail.NewProxy()
+		t.Cleanup(p.Close)
+		t.Setenv("HTTPS_PROXY", p.URL)
+		if err := Send(context.Background(), s, "clerk@firm.test", []string{"a@client.test"}, []byte(raw)); err != nil {
+			t.Fatalf("implicit %v: %v", implicit, err)
+		}
+		if got := p.Targets(); len(got) != 1 || got[0] != ts.Addr {
+			t.Fatalf("implicit %v: proxy saw %v, want %s", implicit, got, ts.Addr)
+		}
+		if m := ts.Messages(); len(m) != 1 || !m[0].TLS {
+			t.Fatalf("implicit %v: got %+v", implicit, m)
+		}
+	}
+	ts, s := server(t, false, true)
+	t.Setenv("HTTPS_PROXY", "")
+	if err := Send(context.Background(), s, "clerk@firm.test", []string{"a@client.test"}, []byte(raw)); err == nil {
+		t.Fatal("sent with no proxy configured")
+	}
+	if len(ts.Messages()) != 0 {
+		t.Fatal("the server got a message with no proxy")
 	}
 }

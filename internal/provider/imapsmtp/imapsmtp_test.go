@@ -35,6 +35,7 @@ type rig struct {
 	login  string
 	pass   string
 	smtp   *testmail.SMTPServer
+	proxy  *testmail.Proxy
 }
 
 // newRig starts the go-imap in-memory server on 127.0.0.1 with the given
@@ -83,6 +84,11 @@ func newRig(t *testing.T, caps imap.CapSet, starttls bool) *rig {
 	testmail.MustLoopback(c.SMTPHost)
 	r.a = New(c)
 	r.a.TLSConfig = ccfg
+	// The adapter reaches both servers only through the core's proxy, as on the
+	// module network.
+	r.proxy = testmail.NewProxy()
+	t.Cleanup(r.proxy.Close)
+	t.Setenv("HTTPS_PROXY", r.proxy.URL)
 	return r
 }
 
@@ -342,5 +348,62 @@ func TestRefusesPlainSMTP(t *testing.T) {
 	}
 	if len(plain.Messages()) != 0 {
 		t.Fatal("message reached the plain server")
+	}
+}
+
+func saw(list []string, want string) bool {
+	for _, v := range list {
+		if v == want {
+			return true
+		}
+	}
+	return false
+}
+
+// IMAP (TLS from the start and STARTTLS) and SMTP reach their servers only through the
+// core's proxy: the proxy sees a CONNECT for each, and TLS runs inside the tunnel.
+func TestIMAPAndSMTPDialThroughTheCoreProxy(t *testing.T) {
+	for _, starttls := range []bool{false, true} {
+		r := newRig(t, moveCaps, starttls)
+		ctx := context.Background()
+		if err := r.a.Check(ctx); err != nil {
+			t.Fatalf("starttls %v: check: %v", starttls, err)
+		}
+		if _, err := r.a.Send(ctx, r.raw(7, "via proxy"), provider.Envelope{From: r.login, To: []string{"pat@client.test"}}); err != nil {
+			t.Fatalf("starttls %v: send: %v", starttls, err)
+		}
+		got := r.proxy.Targets()
+		if !saw(got, r.addr) || !saw(got, r.smtp.Addr) {
+			t.Fatalf("starttls %v: proxy saw %v, want %s and %s", starttls, got, r.addr, r.smtp.Addr)
+		}
+		if m := r.smtp.Messages(); len(m) != 1 || !m[0].TLS {
+			t.Fatalf("starttls %v: smtp got %+v", starttls, m)
+		}
+	}
+}
+
+// A firm LAN server goes through the proxy too (never a direct dial), and with no proxy
+// configured nothing connects at all.
+func TestLANServerGoesThroughTheProxyAndNoProxyMeansNoConnection(t *testing.T) {
+	r := newRig(t, moveCaps, false)
+	r.a.c.IMAPHost, r.a.c.IMAPPort = "192.168.1.10", 993
+	err := r.a.Check(context.Background())
+	if err == nil || !errors.Is(err, provider.ErrUnavailable) || !strings.Contains(err.Error(), "refused CONNECT") {
+		t.Fatalf("LAN host: %v", err)
+	}
+	if got := r.proxy.Targets(); !saw(got, "192.168.1.10:993") {
+		t.Fatalf("proxy saw %v", got)
+	}
+
+	r = newRig(t, moveCaps, false)
+	t.Setenv("HTTPS_PROXY", "")
+	if err := r.a.Check(context.Background()); err == nil || !strings.Contains(err.Error(), "HTTPS_PROXY is not configured") {
+		t.Fatalf("no proxy: %v", err)
+	}
+	if _, err := r.a.Send(context.Background(), r.raw(8, "x"), provider.Envelope{To: []string{"pat@client.test"}}); err == nil {
+		t.Fatal("sent with no proxy")
+	}
+	if len(r.proxy.Targets()) != 0 || len(r.smtp.Messages()) != 0 {
+		t.Fatalf("connected with no proxy: %v", r.proxy.Targets())
 	}
 }

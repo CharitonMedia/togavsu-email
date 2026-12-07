@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/CharitonMedia/togavsu-email/internal/config"
 	"github.com/CharitonMedia/togavsu-email/internal/coreapi"
 	"github.com/CharitonMedia/togavsu-email/internal/provider"
 	"github.com/CharitonMedia/togavsu-email/internal/render"
@@ -69,7 +70,7 @@ func (s *Server) inboxPage(w http.ResponseWriter, r *http.Request, v Viewer) err
 	if err != nil {
 		return err
 	}
-	return renderPage(w, http.StatusOK, inboxTpl, map[string]any{"Title": "Mail", "Ctx": v.Token, "Folder": folder, "Rows": rows, "Unread": unread, "HasAccounts": len(own) > 0})
+	return renderFrame(w, r, inboxTpl, map[string]any{"Title": "Mail", "Ctx": v.Token, "Folder": folder, "Rows": rows, "Unread": unread, "HasAccounts": len(own) > 0})
 }
 
 func (s *Server) inboxAPI(w http.ResponseWriter, r *http.Request, v Viewer) error {
@@ -100,7 +101,7 @@ func (s *Server) messagePage(w http.ResponseWriter, r *http.Request, v Viewer) e
 	if err != nil {
 		return err
 	}
-	return renderPage(w, http.StatusOK, messageViewTpl, map[string]any{"Title": m.Subject, "Ctx": v.Token, "M": m, "Matter": matter, "CanAct": mayView(v, m)})
+	return renderFrame(w, r, messageViewTpl, map[string]any{"Title": m.Subject, "Ctx": v.Token, "M": m, "Matter": matter, "CanAct": mayView(v, m)})
 }
 
 func (s *Server) messageAPI(w http.ResponseWriter, r *http.Request, v Viewer) error {
@@ -183,7 +184,7 @@ func (s *Server) unfiledPage(w http.ResponseWriter, r *http.Request, v Viewer) e
 		}
 		rows = append(rows, row)
 	}
-	return renderPage(w, http.StatusOK, unfiledTpl, map[string]any{"Title": "Unfiled email", "Ctx": v.Token, "Rows": rows, "Filter": filter, "AccountID": account})
+	return renderFrame(w, r, unfiledTpl, map[string]any{"Title": "Unfiled email", "Ctx": v.Token, "Rows": rows, "Filter": filter, "AccountID": account})
 }
 
 func (s *Server) fileDialog(w http.ResponseWriter, r *http.Request, v Viewer) error {
@@ -203,7 +204,7 @@ func (s *Server) fileDialog(w http.ResponseWriter, r *http.Request, v Viewer) er
 			return err
 		}
 	}
-	return renderPage(w, http.StatusOK, fileTpl, map[string]any{"Title": "File email", "Ctx": v.Token, "M": m, "Row": row, "Q": q, "Found": found, "Lawyer": v.Lawyer()})
+	return renderFrame(w, r, fileTpl, map[string]any{"Title": "File email", "Ctx": v.Token, "M": m, "Row": row, "Q": q, "Found": found, "Lawyer": v.Lawyer()})
 }
 
 func (s *Server) accountsPage(w http.ResponseWriter, r *http.Request, v Viewer) error {
@@ -215,7 +216,23 @@ func (s *Server) accountsPage(w http.ResponseWriter, r *http.Request, v Viewer) 
 	if err != nil {
 		return err
 	}
-	return renderPage(w, http.StatusOK, accountsTpl, map[string]any{"Title": "Mail accounts", "Ctx": v.Token, "Accounts": as, "Admin": v.Admin(), "Prefs": p})
+	data := map[string]any{"Title": "Mail accounts", "Ctx": v.Token, "Accounts": as, "Admin": v.Admin(), "Prefs": p}
+	// An IMAP/SMTP account uses the firm's admin-set servers; the form shows them and
+	// says which setting to fill in when one is missing.
+	if st, err := s.Settings(r.Context()); err != nil {
+		data["MailServerProblem"] = "the firm's mail server settings can't be read right now. Try again."
+	} else {
+		for _, m := range []config.MailServer{st.IMAPServer(), st.SMTPServer()} {
+			host, _, err := m.Server()
+			if err != nil {
+				data["MailServerProblem"] = err.Error()
+				break
+			}
+			port := m.DefaultPort()
+			data[m.Kind+"Host"], data[m.Kind+"Port"], data[m.Kind+"Security"] = host, port, m.DefaultSecurity(port)
+		}
+	}
+	return renderFrame(w, r, accountsTpl, data)
 }
 
 // Thread is a matter's filings in one thread.
@@ -287,7 +304,7 @@ func (s *Server) matterPage(w http.ResponseWriter, r *http.Request, v Viewer) er
 	if err != nil {
 		return err
 	}
-	return renderPage(w, http.StatusOK, matterTpl, map[string]any{"Title": "Mail", "Ctx": v.Token, "Threads": threads(fs), "MatterID": id})
+	return renderFrame(w, r, matterTpl, map[string]any{"Title": "Mail", "Ctx": v.Token, "Threads": threads(fs), "MatterID": id})
 }
 
 func (s *Server) recentPage(w http.ResponseWriter, r *http.Request, v Viewer) error {
@@ -299,7 +316,7 @@ func (s *Server) recentPage(w http.ResponseWriter, r *http.Request, v Viewer) er
 	if err != nil {
 		return err
 	}
-	return renderPage(w, http.StatusOK, recentTpl, map[string]any{"Title": "Recent mail", "Ctx": v.Token, "Filings": fs})
+	return renderFrame(w, r, recentTpl, map[string]any{"Title": "Recent mail", "Ctx": v.Token, "Filings": fs})
 }
 
 func (s *Server) matterMail(w http.ResponseWriter, r *http.Request, v Viewer) error {
@@ -423,7 +440,7 @@ func (s *Server) composePage(w http.ResponseWriter, r *http.Request, v Viewer) e
 	if p, err := s.Store.Prefs(ctx, v.UserID); err == nil && p.SignatureText != "" && d["Body"] == nil {
 		d["Body"] = "\n\n-- \n" + p.SignatureText
 	}
-	return renderPage(w, http.StatusOK, composeTpl, d)
+	return renderFrame(w, r, composeTpl, d)
 }
 
 type sendBody struct {
@@ -501,7 +518,7 @@ func (s *Server) inboxWidget(w http.ResponseWriter, r *http.Request, v Viewer) e
 	if err != nil {
 		return err
 	}
-	return renderPage(w, http.StatusOK, widgetInboxTpl, map[string]any{"Title": "Inbox", "Rows": rows, "Unread": unread, "Unfiled": len(q), "HasAccounts": len(own) > 0})
+	return renderFrame(w, r, widgetInboxTpl, map[string]any{"Title": "Inbox", "Rows": rows, "Unread": unread, "Unfiled": len(q), "HasAccounts": len(own) > 0})
 }
 
 func (s *Server) unfiledWidget(w http.ResponseWriter, r *http.Request, v Viewer) error {
@@ -518,7 +535,7 @@ func (s *Server) unfiledWidget(w http.ResponseWriter, r *http.Request, v Viewer)
 		}
 		rows = append(rows, row)
 	}
-	return renderPage(w, http.StatusOK, widgetUnfiledTpl, map[string]any{"Title": "Unfiled email", "Rows": rows})
+	return renderFrame(w, r, widgetUnfiledTpl, map[string]any{"Title": "Unfiled email", "Rows": rows})
 }
 
 // Search matches subject, from, to and body. Filed messages come back only when the
@@ -577,7 +594,7 @@ func (s *Server) searchPage(w http.ResponseWriter, r *http.Request, v Viewer) er
 	if err != nil {
 		return err
 	}
-	return renderPage(w, http.StatusOK, searchTpl, map[string]any{"Title": "Search email", "Ctx": v.Token, "Q": q, "Rows": rows})
+	return renderFrame(w, r, searchTpl, map[string]any{"Title": "Search email", "Ctx": v.Token, "Q": q, "Rows": rows})
 }
 
 func (s *Server) searchAPI(w http.ResponseWriter, r *http.Request, v Viewer) error {
