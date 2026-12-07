@@ -25,6 +25,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -129,6 +130,15 @@ func (k *kcore) decide(decline ...string) coretest.Resp {
 			d = "decline"
 		}
 		ds = append(ds, map[string]string{"scope": p.Scope, "decision": d})
+	}
+	// The manifest's network entries are decided beside the scopes, under the scope
+	// names the core gives them (MODULE-KIT, Network access); all are approved.
+	for _, n := range modulekit.Network(m) {
+		scope := "network:" + n.Host + ":" + strconv.Itoa(n.Port)
+		if n.HostSetting != "" {
+			scope = "network-setting:" + n.HostSetting + ":" + strconv.Itoa(n.Port)
+		}
+		ds = append(ds, map[string]string{"scope": scope, "decision": "approve"})
 	}
 	return k.Admin.Do(http.MethodPost, "/api/v1/modules/"+email.ID+"/permissions", map[string]any{"decisions": ds})
 }

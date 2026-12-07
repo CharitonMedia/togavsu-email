@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/CharitonMedia/togavsu-email/internal/config"
 	"github.com/CharitonMedia/togavsu-email/internal/coreapi"
 	"github.com/CharitonMedia/togavsu-email/internal/provider"
 	"github.com/CharitonMedia/togavsu-email/internal/render"
@@ -215,7 +216,23 @@ func (s *Server) accountsPage(w http.ResponseWriter, r *http.Request, v Viewer) 
 	if err != nil {
 		return err
 	}
-	return renderPage(w, http.StatusOK, accountsTpl, map[string]any{"Title": "Mail accounts", "Ctx": v.Token, "Accounts": as, "Admin": v.Admin(), "Prefs": p})
+	data := map[string]any{"Title": "Mail accounts", "Ctx": v.Token, "Accounts": as, "Admin": v.Admin(), "Prefs": p}
+	// An IMAP/SMTP account uses the firm's admin-set servers; the form shows them and
+	// says which setting to fill in when one is missing.
+	if st, err := s.Settings(r.Context()); err != nil {
+		data["MailServerProblem"] = "the firm's mail server settings can't be read right now. Try again."
+	} else {
+		for _, m := range []config.MailServer{st.IMAPServer(), st.SMTPServer()} {
+			host, _, err := m.Server()
+			if err != nil {
+				data["MailServerProblem"] = err.Error()
+				break
+			}
+			port := m.DefaultPort()
+			data[m.Kind+"Host"], data[m.Kind+"Port"], data[m.Kind+"Security"] = host, port, m.DefaultSecurity(port)
+		}
+	}
+	return renderPage(w, http.StatusOK, accountsTpl, data)
 }
 
 // Thread is a matter's filings in one thread.

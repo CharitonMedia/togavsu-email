@@ -80,6 +80,16 @@ func (o *Opener) Open(ctx context.Context, a store.Account) (provider.Provider, 
 			c.ClientID, c.ClientSecret = s.GoogleClientID, s.GoogleClientSecret
 		case "microsoft":
 			c.ClientID, c.ClientSecret, c.Tenant = s.MicrosoftClientID, s.MicrosoftClientSecret, s.MicrosoftTenant
+		case "imap":
+			// The core's proxy reaches only the firm's admin-set mail servers; an account
+			// stored with another host (or an empty setting) fails here with a message
+			// that names the setting, before any connection is tried.
+			if err := s.IMAPServer().Check(a.IMAPHost, a.IMAPPort); err != nil {
+				return nil, err
+			}
+			if err := s.SMTPServer().Check(a.SMTPHost, a.SMTPPort); err != nil {
+				return nil, err
+			}
 		}
 	}
 	return o.Factory(ctx, c)

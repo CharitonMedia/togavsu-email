@@ -119,16 +119,18 @@ The key file holds a base64 Ed25519 seed; the command prints the public key the 
 adds as a trusted signing key. The image digest in the manifest stays a placeholder.
 
 `package/` keeps the whole package as the spec defines it, including the parts the
-spec's core changes add. `package/pending.yaml` lists each of those parts with the CORE
-item it waits on and one line on what it does:
+spec's core changes add. `package/pending.yaml` lists any such part with the CORE item it
+waits on and one line on what it does. The pinned core now accepts every part that used
+to wait there (`container.system_mail` and scope `mail:system`, CORE-05; scope
+`module_secrets:write`, CORE-06; `notifications`, CORE-03; the `sidebar` section, icon,
+order and badge, CORE-08; `device_connect`, CORE-28), so the list is empty.
 
-| Part | CORE item |
-| --- | --- |
-| `container.system_mail`, scope `mail:system` | CORE-05 |
-| scope `module_secrets:write` | CORE-06 |
-| `notifications` | CORE-03 |
-| `sidebar[*].section`, `icon`, `order`, `badge` | CORE-08 |
-| `device_connect` | CORE-28 |
+The manifest's `network:` list names every outside address the module uses: Google's and
+Microsoft's sign-in and mail APIs, and the firm's own mail server through the admin-only
+**IMAP server** (`imap_host`, ports 993 and 143) and **SMTP server** (`smtp_host`, ports
+587, 465 and 25) settings. IMAP/SMTP accounts must use those servers; the accounts API
+defaults to them and refuses any other host. All outside traffic goes through the core's
+proxy: HTTPS with `modulekit.HTTPClient`, IMAP and SMTP with `modulekit.DialProxy`.
 
 The package command builds with the kit's `modulekit.BuildInstallable`: it holds back the
 pending parts the pinned core refuses, runs the core's install checks on the rest, signs

@@ -209,6 +209,47 @@ settings:
     label: Record every send and deliver none (for staging copies)
     type: bool
     default: "false"
+  - key: imap_host
+    label: IMAP server
+    type: string
+    default: ""
+  - key: smtp_host
+    label: SMTP server
+    type: string
+    default: ""
+network:
+  - host: oauth2.googleapis.com
+    reason: Sign in to Gmail accounts and renew their access.
+    required: false
+  - host: gmail.googleapis.com
+    reason: Read, send and file mail in connected Gmail accounts.
+    required: false
+  - host: login.microsoftonline.com
+    reason: Sign in to Microsoft 365 and Outlook.com accounts and renew their access.
+    required: false
+  - host: graph.microsoft.com
+    reason: Read, send and file mail in connected Microsoft 365 and Outlook.com accounts.
+    required: false
+  - host_setting: imap_host
+    port: 993
+    reason: Read mail from the firm's own mail server over TLS.
+    required: false
+  - host_setting: imap_host
+    port: 143
+    reason: Read mail from the firm's own mail server with STARTTLS.
+    required: false
+  - host_setting: smtp_host
+    port: 587
+    reason: Send mail through the firm's own mail server on the submission port.
+    required: false
+  - host_setting: smtp_host
+    port: 465
+    reason: Send mail through the firm's own mail server over TLS.
+    required: false
+  - host_setting: smtp_host
+    port: 25
+    reason: Send mail through the firm's own mail server on the standard mail port.
+    required: false
 help:
   heading: Email
   pages:
@@ -245,8 +286,12 @@ help:
           own window. Sign in and allow access; the window closes and the account shows as
           Connected. The admin enters the firm's Google and Microsoft app keys first, on
           **Admin > Modules and marketplace > Email > Settings**.
-        - **Connect IMAP/SMTP** takes the server names, ports, security (TLS or STARTTLS),
-          the login and the password. The password goes straight to the core's sealed store.
+        - **Connect IMAP/SMTP** uses the firm's own mail server. The admin enters it first in
+          the **IMAP server** and **SMTP server** settings on **Admin > Modules and
+          marketplace > Email > Settings** (a name or address such as mail.firm.com or
+          192.168.1.10, optionally with its port). Each account then takes its port,
+          security (TLS or STARTTLS), login and password; an account can't point at another
+          server. The password goes straight to the core's sealed store.
 
         Account roles:
 

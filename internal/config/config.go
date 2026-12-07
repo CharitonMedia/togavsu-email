@@ -28,6 +28,10 @@ type Settings struct {
 	SummaryRecipients     []string
 	SummaryInterval       time.Duration
 	SendingDisabled       bool
+	// IMAPHost and SMTPHost are the firm's mail server (imap_host and smtp_host), as
+	// saved: host or host:port. IMAPServer and SMTPServer read them.
+	IMAPHost string
+	SMTPHost string
 }
 
 // Parse reads the settings map. A numeric or yes/no setting that is missing or out of
@@ -48,6 +52,8 @@ func Parse(m map[string]string) (Settings, error) {
 		SummaryRecipients:     List(m["summary_recipients"]),
 		SummaryInterval:       time.Duration(p.num("summary_interval_minutes", one)) * minute,
 		SendingDisabled:       p.boolean("sending_disabled"),
+		IMAPHost:              strings.TrimSpace(m["imap_host"]),
+		SMTPHost:              strings.TrimSpace(m["smtp_host"]),
 	}
 	return s, p.err
 }

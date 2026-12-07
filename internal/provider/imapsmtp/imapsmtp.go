@@ -21,6 +21,8 @@ import (
 	"github.com/emersion/go-imap/v2/imapclient"
 	"github.com/emersion/go-sasl"
 
+	"github.com/CharitonMedia/togavsu/pkg/modulekit"
+
 	"github.com/CharitonMedia/togavsu-email/internal/provider"
 	"github.com/CharitonMedia/togavsu-email/internal/smtpsend"
 )
@@ -76,11 +78,12 @@ func (s *session) close() {
 	s.stop()
 }
 
-// dial connects and signs in.
+// dial connects through the core's proxy (modulekit.DialProxy: the module network has
+// no other way out, LAN servers included) and signs in. TLS, from the start or by
+// STARTTLS, runs end to end inside the tunnel.
 func (a *Adapter) dial(ctx context.Context) (*session, error) {
 	addr := net.JoinHostPort(a.c.IMAPHost, strconv.Itoa(a.c.IMAPPort))
-	var d net.Dialer
-	conn, err := d.DialContext(ctx, "tcp", addr)
+	conn, err := modulekit.DialProxy(ctx, &net.Dialer{}, addr)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", provider.ErrUnavailable, err)
 	}

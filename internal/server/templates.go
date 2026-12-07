@@ -179,18 +179,20 @@ var accountsTpl = parseNav(`{{template "nav" .}}
 <div class="field"><label>Label</label><input type="text" name="label"></div>
 <button name="provider" value="gmail">Connect Gmail</button> <button name="provider" value="microsoft">Connect Microsoft</button></form>
 <h2>Connect IMAP/SMTP</h2>
+{{if .MailServerProblem}}<p class="warn">{{.MailServerProblem}}</p>{{else}}
 <form method="post" action="{{m "/api/accounts"}}" autocomplete="off"><input type="hidden" name="context" value="{{.Ctx}}">
 <div class="field"><label>Role</label><select name="role">{{if .Admin}}<option value="filing">Filing</option><option value="court">Court</option>{{end}}<option value="personal" selected>Personal</option></select></div>
 {{if .Admin}}<div class="field"><label>Owner user id</label><input type="text" name="owner_user_id" placeholder="(you)"></div>{{end}}
 <div class="field"><label>Address</label><input type="email" name="address" required></div>
 <div class="field"><label>Label</label><input type="text" name="label"></div>
-<div class="field"><label>IMAP host</label><input type="text" name="imap_host" required> <input type="number" name="imap_port" value="993" aria-label="IMAP port">
-<select name="imap_security" aria-label="IMAP security"><option>tls</option><option>starttls</option></select></div>
-<div class="field"><label>SMTP host</label><input type="text" name="smtp_host" required> <input type="number" name="smtp_port" value="587" aria-label="SMTP port">
-<select name="smtp_security" aria-label="SMTP security"><option>starttls</option><option>tls</option></select></div>
+<div class="field"><label>IMAP server</label><input type="text" name="imap_host" value="{{.IMAPHost}}" readonly> <input type="number" name="imap_port" value="{{.IMAPPort}}" aria-label="IMAP port">
+<select name="imap_security" aria-label="IMAP security"><option {{if eq .IMAPSecurity "tls"}}selected{{end}}>tls</option><option {{if eq .IMAPSecurity "starttls"}}selected{{end}}>starttls</option></select></div>
+<div class="field"><label>SMTP server</label><input type="text" name="smtp_host" value="{{.SMTPHost}}" readonly> <input type="number" name="smtp_port" value="{{.SMTPPort}}" aria-label="SMTP port">
+<select name="smtp_security" aria-label="SMTP security"><option {{if eq .SMTPSecurity "starttls"}}selected{{end}}>starttls</option><option {{if eq .SMTPSecurity "tls"}}selected{{end}}>tls</option></select></div>
+<p class="muted">The servers are the firm's, from the IMAP server and SMTP server settings an admin enters.</p>
 <div class="field"><label>Login</label><input type="text" name="login" required></div>
 <div class="field"><label>Password</label><input type="password" name="password" required autocomplete="new-password"></div>
-<button class="primary">Connect</button></form>
+<button class="primary">Connect</button></form>{{end}}
 <h2>Your notices</h2>
 <form method="post" action="{{m "/api/prefs"}}"><input type="hidden" name="context" value="{{.Ctx}}">
 <input type="hidden" name="notify_unfiled" value="false"><label><input type="checkbox" name="notify_unfiled" value="true" {{if .Prefs.NotifyUnfiled}}checked{{end}}> Tell me about every new unfiled email</label>
