@@ -73,6 +73,8 @@ func (s *Server) systemMail(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err == nil:
 		writeJSON(w, http.StatusAccepted, map[string]string{"status": "sent", "provider_message_id": res.ProviderRef, "id": sm.ID})
+	case errors.Is(err, send.ErrInProgress):
+		writeJSON(w, http.StatusConflict, map[string]string{"code": "in_progress", "detail": "the first request with this id is still sending"})
 	case errors.Is(err, send.ErrNotConfigured):
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"code": "not_configured", "detail": "no connected account is marked for system mail"})
 	case errors.As(err, &inv):

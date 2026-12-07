@@ -243,6 +243,46 @@ func TestMODEML42And45SystemMail(t *testing.T) {
 	}
 }
 
+// MOD-EML-42, repeated id: while the first request is still sending, a repeat answers
+// 409 in_progress and sends nothing; a repeat for a failed send tries it again.
+func TestMODEML42RepeatWhileSendingOrFailed(t *testing.T) {
+	e := newEnv(t)
+	a := e.connect(e.admin, "filing", filingAddr)
+	e.json(http.StatusOK, http.MethodPost, "/api/accounts/"+a.ID+"/system-mail", e.admin, map[string]any{}, nil)
+	id := "mail-" + randomHex(4)
+	h := http.Header{"Idempotency-Key": {id}}
+	setStatus := func(status string) {
+		t.Helper()
+		if _, err := e.db.Module.Exec(`UPDATE outbound SET status = $1 WHERE idempotency_key = $2`, status, "system:"+id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sent := func(want int) {
+		t.Helper()
+		if n := len(e.box(filingAddr).SentMessages()); n != want {
+			t.Fatalf("sent %d, want %d", n, want)
+		}
+	}
+	if code, b := e.signed("/system-mail", systemBody(id), h); code != http.StatusAccepted {
+		t.Fatalf("%d %s", code, b)
+	}
+	sent(1)
+	setStatus("queued")
+	if code, b := e.signed("/system-mail", systemBody(id), h); code != http.StatusConflict || !strings.Contains(string(b), "in_progress") {
+		t.Fatalf("in flight: %d %s", code, b)
+	}
+	sent(1)
+	setStatus("failed")
+	if code, b := e.signed("/system-mail", systemBody(id), h); code != http.StatusAccepted {
+		t.Fatalf("after failure: %d %s", code, b)
+	}
+	sent(2)
+	if code, b := e.signed("/system-mail", systemBody(id), h); code != http.StatusAccepted {
+		t.Fatalf("replay: %d %s", code, b)
+	}
+	sent(2)
+}
+
 // MOD-EML-43: a bad signature is 401 and sends nothing.
 func TestMODEML43BadSignature(t *testing.T) {
 	e := newEnv(t)

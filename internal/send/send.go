@@ -30,6 +30,7 @@ var (
 	ErrNoAccount     = errors.New("no_account")     // 409: nothing to send from
 	ErrFailed        = errors.New("send_failed")    // 502
 	ErrNotConfigured = errors.New("not_configured") // 503, system mail
+	ErrInProgress    = errors.New("in_progress")    // 409, system mail: the first request with this id is still sending
 )
 
 // Invalid is a refused compose with its reason.
@@ -405,8 +406,10 @@ type SystemMail struct {
 }
 
 // System sends one system mail through the account marked system_mail. A repeated id
-// returns the first answer and sends nothing; the body is cleared once sent, because
-// system mail carries password reset links.
+// for a sent mail returns the first answer and sends nothing; a repeated id while the
+// first request is still sending gets ErrInProgress; a repeated id for a failed send
+// tries it again, since that mail never went out. The body is cleared once sent,
+// because system mail carries password reset links.
 func (s *Sender) System(ctx context.Context, sm SystemMail) (Result, error) {
 	if strings.TrimSpace(sm.ID) == "" {
 		return Result{}, &Invalid{"id", "required"}
@@ -435,8 +438,25 @@ func (s *Sender) System(ctx context.Context, sm SystemMail) (Result, error) {
 	}
 	o := store.Outbound{AccountID: acct.ID, Kind: "system", IdempotencyKey: "system:" + sm.ID, To: to, Subject: sm.Subject, BodyText: sm.Text,
 		BodySHA256: mailparse.Sum([]byte(sm.Text)), SystemKind: sm.Kind}
-	if _, err := s.Store.BeginOutbound(ctx, &o); err != nil {
+	existing, err := s.Store.BeginOutbound(ctx, &o)
+	if err != nil {
 		return Result{}, err
+	}
+	if existing {
+		switch o.Status {
+		case "sent", "recorded":
+			return Result{Status: "sent", OutboundID: o.ID, ProviderRef: o.ProviderRef, AccountID: o.AccountID}, nil
+		case "failed":
+			claimed, err := s.Store.ClaimFailedOutbound(ctx, o.ID)
+			if err != nil {
+				return Result{}, err
+			}
+			if !claimed {
+				return Result{}, ErrInProgress
+			}
+		default:
+			return Result{}, ErrInProgress
+		}
 	}
 	raw, err := Build(Message{From: acct.Address, To: to, Subject: sm.Subject, Text: sm.Text, MessageID: newMessageID(acct.Address), Date: s.now(), Attachments: atts})
 	if err != nil {

@@ -339,7 +339,7 @@ Criteria:
 
 ### 8.8 System mail
 
-`POST /system-mail` verifies the signature (5-minute skew, as matter-clock checks events) and the idempotency key, then sends through the account marked `system_mail`. It answers 202 with the provider message id; 503 `not_configured` when no account is marked or that account is not connected; 422 for an invalid recipient; 502 for a provider failure. A repeated key returns the first answer and sends nothing.
+`POST /system-mail` verifies the signature (5-minute skew, as matter-clock checks events) and the idempotency key, then sends through the account marked `system_mail`. It answers 202 with the provider message id; 503 `not_configured` when no account is marked or that account is not connected; 422 for an invalid recipient; 502 for a provider failure. A repeated key for a sent mail returns the first answer and sends nothing. A repeated key while the first request is still sending gets 409 `in_progress` and sends nothing. A repeated key for a failed send tries it again, since that mail never went out.
 
 Criteria:
 
