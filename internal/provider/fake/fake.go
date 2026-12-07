@@ -52,7 +52,7 @@ type Mailbox struct {
 	StaleCursor bool
 	FailSend    error
 	// BeforeSend, when set, runs at the start of Send, before the failure knobs.
-	BeforeSend func()
+	BeforeSend  func()
 	dropOnFetch map[string]bool
 
 	// Records.
