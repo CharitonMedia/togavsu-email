@@ -82,6 +82,13 @@ func (m MailServer) Server() (host string, port int, err error) {
 		}
 		return h, n, nil
 	}
+	if strings.HasPrefix(v, "[") || strings.HasSuffix(v, "]") {
+		// The core's proxy compares a bracketed address with no port as written,
+		// brackets and all, so it would never match the address the module connects
+		// to; JoinHostPort would also bracket it twice.
+		return "", zero, fmt.Errorf("the %s setting (%s) is %q. Write an IPv6 address without brackets, such as fd00::25, or with its port, such as [fd00::25]:%d",
+			m.Label, m.Key, v, m.Ports[zero])
+	}
 	return v, zero, nil
 }
 

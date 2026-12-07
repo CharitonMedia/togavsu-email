@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/CharitonMedia/togavsu/pkg/modulekit"
 )
 
 // PageCSP is the frames' policy: their own script and forms, nothing remote.
@@ -69,6 +71,15 @@ func parse(body string) *template.Template {
 }
 
 // writePage renders a page from a named template.
+// renderFrame renders a frame page with the core's module-bound CSRF token for this
+// browser session (modulekit.FrameSessionCSRFHeader, set on authenticated frame GETs),
+// which every POST form carries in its hidden csrf field: the core refuses a
+// cookie-signed frame write without it. It never goes in a URL.
+func renderFrame(w http.ResponseWriter, r *http.Request, t *template.Template, data map[string]any) error {
+	data["CSRF"] = r.Header.Get(modulekit.FrameSessionCSRFHeader)
+	return renderPage(w, http.StatusOK, t, data)
+}
+
 func renderPage(w http.ResponseWriter, status int, t *template.Template, data any) error {
 	var buf bytes.Buffer
 	if err := t.ExecuteTemplate(&buf, "page", data); err != nil {
@@ -120,7 +131,7 @@ var messageViewTpl = parseNav(`{{template "nav" .}}
 <a href="{{m "/compose"}}?context={{.Ctx}}&reply_to={{.M.ID}}&kind=reply&all=1">Reply all</a> ·
 <a href="{{m "/compose"}}?context={{.Ctx}}&reply_to={{.M.ID}}&kind=forward">Forward</a>
 {{if ne .M.Status "filed"}} · <a href="{{m "/file/"}}{{.M.ID}}?context={{.Ctx}}">File to a matter</a>{{end}}
-<form class="inline" method="post" action="{{m "/api/messages/"}}{{.M.ID}}/read"><input type="hidden" name="context" value="{{.Ctx}}">
+<form class="inline" method="post" action="{{m "/api/messages/"}}{{.M.ID}}/read"><input type="hidden" name="context" value="{{.Ctx}}"><input type="hidden" name="csrf" value="{{$.CSRF}}">
 <input type="hidden" name="read" value="{{if .M.Unread}}true{{else}}false{{end}}"><input type="hidden" name="back" value="/messages/{{.M.ID}}">
 <button>{{if .M.Unread}}Mark read{{else}}Mark unread{{end}}</button></form>{{end}}</p>
 <iframe class="preview" sandbox title="Message" src="{{m "/preview/"}}{{.M.ID}}?context={{.Ctx}}"></iframe>`)
@@ -131,17 +142,17 @@ var unfiledTpl = parseNav(`{{template "nav" .}}
 {{if .AccountID}} · filtered to one account (<a href="{{m "/unfiled"}}?context={{.Ctx}}">show all</a>){{end}}</p>
 {{if .Rows}}
 {{if ne .Filter "deferred"}}<form method="post" action="{{m "/api/queue/defer-all"}}" data-confirm="Defer all {{len .Rows}} messages in view?">
-<input type="hidden" name="context" value="{{.Ctx}}"><input type="hidden" name="account_id" value="{{.AccountID}}">
+<input type="hidden" name="context" value="{{.Ctx}}"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="account_id" value="{{.AccountID}}">
 <input type="hidden" name="confirm_count" value="{{len .Rows}}"><button>Defer all {{len .Rows}}</button></form>{{end}}
 <table><thead><tr><th>Account</th><th>From</th><th>Subject</th><th>Received</th><th>Files</th><th>Why</th><th>Suggestion</th><th></th></tr></thead><tbody>
 {{range .Rows}}<tr data-id="{{.ID}}"><td>{{.Account}}</td><td>{{.From}}</td><td>{{.Subject}}</td><td>{{when .ReceivedAt}}</td><td>{{.Attachments}}</td>
 <td>{{.Reason}}{{if .Error}}<div class="warn">{{.Error}}</div>{{end}}</td>
 <td>{{range .Suggestions}}{{.Number}} {{.Name}}{{end}}</td><td>
-{{if eq .Status "deferred"}}<form class="inline" method="post" action="{{m "/api/queue/"}}{{.ID}}/restore"><input type="hidden" name="context" value="{{$.Ctx}}"><button>Restore</button></form>
+{{if eq .Status "deferred"}}<form class="inline" method="post" action="{{m "/api/queue/"}}{{.ID}}/restore"><input type="hidden" name="context" value="{{$.Ctx}}"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Restore</button></form>
 {{else}}<a href="{{m "/file/"}}{{.ID}}?context={{$.Ctx}}">File</a>
-<form class="inline" method="post" action="{{m "/api/queue/"}}{{.ID}}/defer"><input type="hidden" name="context" value="{{$.Ctx}}"><button>Defer</button></form>
-{{if eq .Status "error"}}<form class="inline" method="post" action="{{m "/api/queue/"}}{{.ID}}/retry"><input type="hidden" name="context" value="{{$.Ctx}}"><button>Retry</button></form>{{end}}
-<form class="inline" method="post" action="{{m "/api/queue/"}}{{.ID}}/dismiss"><input type="hidden" name="context" value="{{$.Ctx}}">
+<form class="inline" method="post" action="{{m "/api/queue/"}}{{.ID}}/defer"><input type="hidden" name="context" value="{{$.Ctx}}"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Defer</button></form>
+{{if eq .Status "error"}}<form class="inline" method="post" action="{{m "/api/queue/"}}{{.ID}}/retry"><input type="hidden" name="context" value="{{$.Ctx}}"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Retry</button></form>{{end}}
+<form class="inline" method="post" action="{{m "/api/queue/"}}{{.ID}}/dismiss"><input type="hidden" name="context" value="{{$.Ctx}}"><input type="hidden" name="csrf" value="{{$.CSRF}}">
 <input type="text" name="reason" required placeholder="Reason" aria-label="Reason to dismiss"><button>Dismiss</button></form>{{end}}
 </td></tr>{{end}}</tbody></table>
 {{else}}<p class="muted">Nothing waits to be filed.</p>{{end}}`)
@@ -156,7 +167,7 @@ var fileTpl = parseNav(`{{template "nav" .}}
 <input type="text" name="q" value="{{.Q}}" placeholder="Matter name, number or client" aria-label="Find a matter"><button>Search</button></form>
 {{if .Found}}<table>{{range .Found}}<tr><td>{{.Number}}</td><td>{{.Name}}</td><td>{{.Status}}</td><td>{{template "fileform" (pair $ .ID)}}</td></tr>{{end}}</table>{{end}}
 </div></div>
-{{define "fileform"}}<form class="inline" method="post" action="{{m "/api/queue/"}}{{.P.M.ID}}/file"><input type="hidden" name="context" value="{{.P.Ctx}}">
+{{define "fileform"}}<form class="inline" method="post" action="{{m "/api/queue/"}}{{.P.M.ID}}/file"><input type="hidden" name="context" value="{{.P.Ctx}}"><input type="hidden" name="csrf" value="{{.P.CSRF}}">
 <input type="hidden" name="matter_id" value="{{.ID}}">{{if .P.Row.FileWithoutAttachments}}<input type="hidden" name="without_attachments" value="true">{{end}}
 {{if .P.Lawyer}}<label><input type="checkbox" name="attorney_only" value="true"> Attorney only</label>{{end}}
 <button class="primary">{{if .P.Row.FileWithoutAttachments}}File without attachments{{else}}File{{end}}</button></form>{{end}}`)
@@ -174,13 +185,13 @@ var accountsTpl = parseNav(`{{template "nav" .}}
 {{template "act" (pair $ (print .ID "/remove"))}}</td></tr>{{end}}</tbody></table>
 {{else}}<p class="muted">No account is connected.</p>{{end}}
 <h2>Connect an account</h2>
-<form method="post" action="{{m "/api/oauth/start"}}" data-oauth><input type="hidden" name="context" value="{{.Ctx}}">
+<form method="post" action="{{m "/api/oauth/start"}}" data-oauth><input type="hidden" name="context" value="{{.Ctx}}"><input type="hidden" name="csrf" value="{{$.CSRF}}">
 <div class="field"><label>Role</label><select name="role">{{if .Admin}}<option value="filing">Filing</option><option value="court">Court</option>{{end}}<option value="personal" selected>Personal</option></select></div>
 <div class="field"><label>Label</label><input type="text" name="label"></div>
 <button name="provider" value="gmail">Connect Gmail</button> <button name="provider" value="microsoft">Connect Microsoft</button></form>
 <h2>Connect IMAP/SMTP</h2>
 {{if .MailServerProblem}}<p class="warn">{{.MailServerProblem}}</p>{{else}}
-<form method="post" action="{{m "/api/accounts"}}" autocomplete="off"><input type="hidden" name="context" value="{{.Ctx}}">
+<form method="post" action="{{m "/api/accounts"}}" autocomplete="off"><input type="hidden" name="context" value="{{.Ctx}}"><input type="hidden" name="csrf" value="{{$.CSRF}}">
 <div class="field"><label>Role</label><select name="role">{{if .Admin}}<option value="filing">Filing</option><option value="court">Court</option>{{end}}<option value="personal" selected>Personal</option></select></div>
 {{if .Admin}}<div class="field"><label>Owner user id</label><input type="text" name="owner_user_id" placeholder="(you)"></div>{{end}}
 <div class="field"><label>Address</label><input type="email" name="address" required></div>
@@ -194,11 +205,11 @@ var accountsTpl = parseNav(`{{template "nav" .}}
 <div class="field"><label>Password</label><input type="password" name="password" required autocomplete="new-password"></div>
 <button class="primary">Connect</button></form>{{end}}
 <h2>Your notices</h2>
-<form method="post" action="{{m "/api/prefs"}}"><input type="hidden" name="context" value="{{.Ctx}}">
+<form method="post" action="{{m "/api/prefs"}}"><input type="hidden" name="context" value="{{.Ctx}}"><input type="hidden" name="csrf" value="{{$.CSRF}}">
 <input type="hidden" name="notify_unfiled" value="false"><label><input type="checkbox" name="notify_unfiled" value="true" {{if .Prefs.NotifyUnfiled}}checked{{end}}> Tell me about every new unfiled email</label>
 <div class="field"><label>Signature</label><textarea name="signature_text" style="min-height:60px">{{.Prefs.SignatureText}}</textarea></div><button>Save</button></form>
 {{if .Admin}}<h2>Outlook add-in</h2><p><a href="{{m "/outlook-addin/manifest.xml"}}?context={{.Ctx}}" download="manifest.xml">Download manifest.xml</a> and deploy it to the firm's Microsoft 365 tenant, or sideload it in Outlook.</p>{{end}}
-{{define "act"}}<form class="inline" method="post" action="{{m "/api/accounts/"}}{{.ID}}"><input type="hidden" name="context" value="{{.P.Ctx}}"><button>{{label .ID}}</button></form>{{end}}`)
+{{define "act"}}<form class="inline" method="post" action="{{m "/api/accounts/"}}{{.ID}}"><input type="hidden" name="context" value="{{.P.Ctx}}"><input type="hidden" name="csrf" value="{{.P.CSRF}}"><button>{{label .ID}}</button></form>{{end}}`)
 
 var matterTpl = parse(`<h1>Mail</h1>
 {{if .Threads}}{{range .Threads}}<h2>{{.Subject}}</h2><table>{{range .Filings}}<tr><td>{{whenp .SentAt}}</td><td>{{.Direction}}</td><td>{{.FromAddr}}</td>
@@ -212,7 +223,7 @@ var recentTpl = parse(`{{if .Filings}}<table>{{range .Filings}}<tr><td>{{whenp .
 var composeTpl = parseNav(`{{template "nav" .}}
 <h1>{{.Heading}}</h1>
 {{if .Error}}<p class="warn">{{.Error}}</p>{{end}}
-<form method="post" action="{{m "/api/send"}}"><input type="hidden" name="context" value="{{.Ctx}}">
+<form method="post" action="{{m "/api/send"}}"><input type="hidden" name="context" value="{{.Ctx}}"><input type="hidden" name="csrf" value="{{$.CSRF}}">
 <input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="reply_to" value="{{.ReplyTo}}"><input type="hidden" name="idempotency_key" value="{{.Key}}">
 <input type="hidden" name="back" value="/compose?sent=1">
 {{if .Accounts}}<div class="field"><label>From</label><select name="account_id"><option value="">(automatic)</option>{{range .Accounts}}<option value="{{.ID}}">{{.Address}}</option>{{end}}</select></div>{{end}}

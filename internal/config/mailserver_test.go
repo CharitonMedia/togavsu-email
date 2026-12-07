@@ -28,6 +28,9 @@ func TestAccountHostMustMatchTheAdminSetting(t *testing.T) {
 		{"host:port", imap("192.168.1.10:993"), "192.168.1.10", 993, true, ""},
 		{"host:port other port", imap("192.168.1.10:993"), "192.168.1.10", 143, false, "names port 993"},
 		{"IPv6 ULA with port", smtp("[fd00::25]:587"), "fd00::25", 587, true, ""},
+		{"IPv6 ULA bare", imap("fd00::25"), "fd00::25", 993, true, ""},
+		{"IPv6 ULA in brackets, no port", imap("[fd00::25]"), "fd00::25", 993, false, "without brackets, such as fd00::25"},
+		{"IPv6 ULA in brackets, account too", imap("[fd00::25]"), "[fd00::25]", 993, false, "or with its port, such as [fd00::25]:993"},
 		{"SMTP 465", smtp("mail.firm.example"), "mail.firm.example", 465, true, ""},
 		{"SMTP 25", smtp("mail.firm.example"), "mail.firm.example", 25, true, ""},
 		{"other host", imap("192.168.1.10"), "imap.gmail.com", 993, false, `is not the firm's IMAP server "192.168.1.10"`},
@@ -91,5 +94,22 @@ func TestParseReadsTheMailServers(t *testing.T) {
 	}
 	if s.IMAPHost != "192.168.1.10" || s.SMTPHost != "mail.firm.example:587" {
 		t.Fatalf("%+v", s)
+	}
+}
+
+// Neither the module nor the core's proxy can use a bracketed IPv6 setting with no port
+// (the proxy compares it with its brackets; the module would dial [[fd00::25]]:993), so
+// it is refused with the two forms that work, and nothing is defaulted from it.
+func TestBracketedIPv6SettingWithoutPortIsRefused(t *testing.T) {
+	m := config.Settings{IMAPHost: " [fd00::25] "}.IMAPServer()
+	if host, _, err := m.Server(); err == nil || host != "" || strings.Contains(err.Error(), "[[") {
+		t.Fatalf("host %q, err %v", host, err)
+	}
+	if p := m.DefaultPort(); p != 993 {
+		t.Fatalf("default port %d", p)
+	}
+	m = config.Settings{IMAPHost: "[fd00::25]:993"}.IMAPServer()
+	if host, port, err := m.Server(); err != nil || host != "fd00::25" || port != 993 {
+		t.Fatalf("with port: %q %d %v", host, port, err)
 	}
 }

@@ -310,7 +310,7 @@ func decode(r *http.Request, dst any) error {
 		}
 		obj := map[string]any{}
 		for k, vs := range r.PostForm {
-			if k == "context" || k == "back" {
+			if k == "context" || k == "back" || k == "csrf" {
 				continue
 			}
 			switch {

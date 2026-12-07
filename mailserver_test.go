@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -107,5 +108,30 @@ func TestStoredAccountNeedsTheFirmMailServer(t *testing.T) {
 	e.sync()
 	if got, _ = e.m.Store.Account(context.Background(), a.ID); got.Status != "connected" {
 		t.Fatalf("matching again: %s %q", got.Status, got.LastError)
+	}
+}
+
+// Frame pages put the core's frame CSRF token (X-Togavsu-Session-CSRF) in a hidden csrf
+// field of every POST form, and never in a URL or a GET form.
+func TestPagesCarryTheFrameCSRFToken(t *testing.T) {
+	e := newEnv(t)
+	e.connect(e.admin, "filing", filingAddr)
+	e.box(filingAddr).Deliver("INBOX", msg("stranger@else.example.test", filingAddr, "Unknown sender", "x").Raw())
+	e.sync()
+	const tok = "frame-token-<&>"
+	for _, p := range []string{"/accounts", "/compose", "/unfiled"} {
+		req := httptest.NewRequest(http.MethodGet, p, nil)
+		req.Header.Set("X-Togavsu-Context-Token", e.core.ContextFor(e.admin, ""))
+		req.Header.Set("X-Togavsu-Session-CSRF", tok)
+		w := httptest.NewRecorder()
+		e.h.ServeHTTP(w, req)
+		b := w.Body.String()
+		posts := strings.Count(b, `method="post"`)
+		if w.Code != http.StatusOK || posts == 0 || strings.Count(b, `name="csrf" value="frame-token-&lt;&amp;&gt;"`) != posts {
+			t.Fatalf("%s: %d, %d POST forms: %s", p, w.Code, posts, b)
+		}
+		if strings.Contains(b, "csrf=") || strings.Contains(b, "frame-token-%") {
+			t.Fatalf("%s puts the token in a URL: %s", p, b)
+		}
 	}
 }
