@@ -1156,7 +1156,8 @@ func (c *Core) aiCall(w http.ResponseWriter, r *http.Request, a actor) {
 		return
 	}
 	c.AICalls++
-	out := map[string]any{"matter_id": ""}
+	// The core answers the model's reply as output.text (CallAI).
+	out := map[string]any{"text": `{"matter": "none"}`}
 	if c.AI != nil {
 		out = c.AI(req.Input)
 	}

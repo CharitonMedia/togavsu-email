@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/CharitonMedia/togavsu-email/internal/coreapi"
@@ -274,19 +275,19 @@ func TestCourtAIPick(t *testing.T) {
 	}
 
 	// MOD-EML-17: an answer naming a candidate files with auto_court_ai.
-	p, n := ask("m2", nil)
+	p, n := ask(`{"matter": "2026-0043", "why": "Sam Doe is the client"}`, nil)
 	d, _ := Decide(ctx, in, cfg(), ans, p)
 	if d.Outcome != File || d.How != HowCourtAI || d.MatterID != "m2" || *n != 1 {
 		t.Fatalf("ai pick: %+v", d)
 	}
 	// An answer naming a matter outside the candidates files nothing.
-	p, _ = ask("m-elsewhere", nil)
+	p, _ = ask(`{"matter": "2026-0999", "why": "elsewhere"}`, nil)
 	d, _ = Decide(ctx, in, cfg(), ans, p)
 	if d.Outcome != Queue || d.Reason != AINotCandidate {
 		t.Fatalf("not candidate: %+v", d)
 	}
 	// "none" sets ai_declined, and the next match doesn't ask again.
-	p, n = ask("", nil)
+	p, n = ask(`{"matter": "none", "why": "no candidate fits"}`, nil)
 	d, _ = Decide(ctx, in, cfg(), ans, p)
 	if d.Outcome != Queue || d.Reason != AINone || !d.AIDeclined {
 		t.Fatalf("none: %+v", d)
@@ -298,7 +299,7 @@ func TestCourtAIPick(t *testing.T) {
 	}
 	// Turned off: never asked.
 	in.AIDeclined = false
-	p, n = ask("m1", nil)
+	p, n = ask(`{"matter": "2026-0042"}`, nil)
 	d, _ = Decide(ctx, in, Config{Patterns: defaultPatterns(t)}, ans, p)
 	if *n != 0 || d.Outcome != Queue {
 		t.Fatalf("off: %+v", d)
@@ -308,6 +309,32 @@ func TestCourtAIPick(t *testing.T) {
 	d, _ = Decide(ctx, in, cfg(), ans, p)
 	if d.Outcome != Queue || d.Reason != AIFailed || d.AIDeclined {
 		t.Fatalf("failed: %+v", d)
+	}
+	// A reply that is not the asked-for JSON is a failed call, not a "none".
+	p, _ = ask("I think it is the second one.", nil)
+	d, _ = Decide(ctx, in, cfg(), ans, p)
+	if d.Outcome != Queue || d.Reason != AIFailed || d.AIDeclined {
+		t.Fatalf("unreadable: %+v", d)
+	}
+}
+
+// The pick prompt is Unified's sol-matcher prompt: its system instruction, the notice,
+// and one line per candidate naming the matter number the model answers with.
+func TestPickInput(t *testing.T) {
+	m := matter("m1", "2026-0042", "open", "26AB-CV00123")
+	m.PracticeArea = "Probate"
+	in := PickInput("Notice of filing", "Doe v. Roe. A document was filed.", []string{"26AB-CV00123"}, []coreapi.MatchMatter{m})
+	if in["system"] != pickSystem || !strings.Contains(pickSystem, `{"matter": "<internal number from the list>" | "none"`) {
+		t.Fatalf("system %q", in["system"])
+	}
+	want := "Notice subject: Notice of filing\nCase number: 26AB-CV00123\n\nNotice text:\nDoe v. Roe. A document was filed.\n\n" +
+		"Candidate matters:\n1. 2026-0042 | Doe v. Roe | client Pat Doe | case numbers: 26AB-CV00123 | Probate | open"
+	if in["prompt"] != want {
+		t.Fatalf("prompt %q", in["prompt"])
+	}
+	// A reply wrapped in prose or a code fence still reads.
+	if id, _, _, ok := ParsePick("```json\n{\"matter\": \"2026-0042\", \"why\": \"x\"}\n```", []coreapi.MatchMatter{m}); !ok || id != "m1" {
+		t.Fatalf("fenced reply: %q %v", id, ok)
 	}
 }
 

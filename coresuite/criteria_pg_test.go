@@ -470,6 +470,15 @@ func TestMODEML49DeclinedScopes(t *testing.T) {
 	if !coreapi.IsScopeDenied(err) {
 		t.Fatalf("AI call with ai:use declined: %v", err)
 	}
+	// A court notice whose caption names only the client's surname needs the model's
+	// pick; the core refuses it, the notice waits in the queue, and the module now
+	// reports the pick unavailable.
+	court := k.connect(coretest.Admin, "court", courtAddr)
+	k.box(court.Address).Deliver("INBOX", inbound("noticing@court.example", court.Address, "Notice of hearing for Harlow", "Hearing set.").Raw())
+	k.sync()
+	if st := k.statuses(); st["unfiled"] != 1 {
+		t.Fatalf("statuses %v", st)
+	}
 	var st map[string]struct {
 		Available bool `json:"available"`
 	}
@@ -477,7 +486,7 @@ func TestMODEML49DeclinedScopes(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status %d %s", resp.StatusCode, b)
 	}
-	if err := json.Unmarshal(b, &st); err != nil || st["system_mail"].Available {
+	if err := json.Unmarshal(b, &st); err != nil || st["system_mail"].Available || st["outlook_addin"].Available || st["court_ai_pick"].Available {
 		t.Fatalf("status %s", b)
 	}
 	if r := k.Tab(coretest.Staff, email.ID, "inbox", ""); r.Code != http.StatusOK {
@@ -498,7 +507,6 @@ func TestMODEML49DeclinedScopes(t *testing.T) {
 		}
 	})
 
-	t.Skip("needs CORE-28 and CORE-26: the status reads modules:read from the device-context-tokens refusal (CORE-28), and court AI pick learns ai:use from its first call in mail matching (CORE-26)")
 }
 
 // MOD-EML-50: the module's foreign keys refuse a hard delete of a core matter the module
@@ -589,12 +597,20 @@ func TestMODEML51UninstallAndReinstall(t *testing.T) {
 		}
 	}
 
+	// A connected mailbox's password sits in the core's secret store until uninstall
+	// with delete removes it with the schema.
+	k.connect(coretest.Admin, "court", courtAddr)
+	if n := k.Count(`SELECT count(*) FROM core.module_secrets WHERE module_id = $1`, email.ID); n == 0 {
+		t.Fatal("the connected account's password is not in the core's secret store")
+	}
 	k.Uninstall(email.ID, true)
 	if k.SchemaExists(email.ID) || len(k.Backups.Made()) != 1 {
 		t.Fatalf("delete left the schema or took %d backups", len(k.Backups.Made()))
 	}
+	if n := k.Count(`SELECT count(*) FROM core.module_secrets WHERE module_id = $1`, email.ID); n != 0 {
+		t.Fatalf("delete left %d sealed secrets", n)
+	}
 	if !filings {
 		t.Skip(notesGap + "; filings surviving a reinstall are untested")
 	}
-	t.Skip("needs CORE-06: uninstall with delete also drops the module's sealed secrets")
 }

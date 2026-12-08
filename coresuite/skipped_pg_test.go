@@ -5,8 +5,11 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/CharitonMedia/togavsu/pkg/modulekit/coretest"
@@ -228,8 +231,79 @@ func TestMODEML16ClosedMatters(t *testing.T) {
 	}
 }
 
-// MOD-EML-17: court AI pick files a named candidate and nothing else.
+// aiStub points the core's AI tab at a local OpenAI-compatible stand-in that answers
+// every chat call with *reply and records each prompt. No real model is reached.
+func (k *kcore) aiStub(reply *string) *[]string {
+	k.t.Helper()
+	var mu sync.Mutex
+	prompts := &[]string{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/chat/completions") {
+			http.NotFound(w, r)
+			return
+		}
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		*prompts = append(*prompts, string(b))
+		content := *reply
+		mu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []map[string]any{{"message": map[string]string{"content": content}}},
+			"usage":   map[string]int{"prompt_tokens": 1, "completion_tokens": 1},
+		})
+	}))
+	k.t.Cleanup(srv.Close)
+	for key, v := range map[string]string{"ai.primary_provider": "compatible", "ai.compatible_base_url": srv.URL,
+		"ai.compatible_api_key": "synthetic-ai-key", "ai.primary_strong_model": "stub-strong", "ai.primary_fast_model": "stub-fast"} {
+		k.Admin.Must(http.StatusOK, http.MethodPatch, "/api/v1/settings/"+key, map[string]any{"value": v})
+	}
+	return prompts
+}
+
+// MOD-EML-17: court AI pick files a named candidate and nothing else; "none" is not
+// asked again.
 func TestMODEML17CourtAIPick(t *testing.T) {
+	// The caption names only the surname Harlow, on two matters, so the model picks.
+	// reply may name the open matter's number: %s.
+	setup := func(t *testing.T, reply string) (*kcore, *[]string) {
+		k := newCore(t)
+		k.Matter("Purchase for Harlow", "", nil)
+		reply = strings.ReplaceAll(reply, "%s", str(t, k.matterOf(coretest.Admin, k.Open), "number"))
+		prompts := k.aiStub(&reply)
+		k.connect(coretest.Admin, "court", courtAddr)
+		k.box(courtAddr).Deliver("INBOX", inbound("noticing@court.example", courtAddr, "Notice of filing", "Harlow v. Acme Holdings. A document was filed.").Raw())
+		return k, prompts
+	}
+
+	t.Run("candidate", func(t *testing.T) {
+		k, prompts := setup(t, `{"matter": "%s", "why": "Harlow estate"}`)
+		k.sync()
+		if fs := k.filings(); len(fs) != 1 || fs[0].MatterID != k.Open || fs[0].How != "auto_court_ai" {
+			t.Fatalf("filings %+v; statuses %v; log %s", fs, k.statuses(), k.logs)
+		}
+		if len(*prompts) != 1 || !strings.Contains((*prompts)[0], "Candidate matters") || !strings.Contains((*prompts)[0], "Purchase for Harlow") {
+			t.Fatalf("prompts %v", *prompts)
+		}
+	})
+	t.Run("not a candidate", func(t *testing.T) {
+		k, _ := setup(t, `{"matter": "1999-0001", "why": "elsewhere"}`)
+		k.sync()
+		if fs := k.filings(); len(fs) != 0 {
+			t.Fatalf("filed %+v", fs)
+		}
+		if st := k.statuses(); st["unfiled:ai_pick_not_candidate"] != 1 {
+			t.Fatalf("statuses %v", st)
+		}
+	})
+	t.Run("none", func(t *testing.T) {
+		k, prompts := setup(t, `{"matter": "none", "why": "no fit"}`)
+		k.sync()
+		k.m.Syncer.Kick()
+		k.sync()
+		if st := k.statuses(); st["unfiled:ai_none"] != 1 || len(*prompts) != 1 {
+			t.Fatalf("statuses %v, %d prompts", st, len(*prompts))
+		}
+	})
 }
 
 // MOD-EML-18: a reply in a filed thread files there from an unknown address.
