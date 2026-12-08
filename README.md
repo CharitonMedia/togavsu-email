@@ -1,81 +1,101 @@
 # Togavsu Email
 
-A Togavsu module that connects the firm's existing mail (Gmail through the Gmail API,
-Microsoft 365 and Outlook.com through Microsoft Graph, and any IMAP/SMTP server), reads
-it, sends it and files it to matters. The spec is [docs/SPEC.md](docs/SPEC.md) (from the
-core repo's `docs/modules/email/SPEC.md`), under section 7 of the initial modules PRD.
-Listed free, by Chariton Media.
+Every 5 minutes by default, Togavsu reads the firm's Gmail, Microsoft 365, Outlook.com, and IMAP mailboxes and files client mail and court notices to the right matter. Mail it can't place waits in the **Unfiled email** queue with the reason.
 
-The module runs in its own container and reaches core records only through the core
-API, with its module token, the viewer's context token, and the match tokens and filing
-grants the core issues for background filing, so walls, roles and attorney-only rules
-come from the core. It keeps its own rows in the `mod_email` schema through its own
-database login and never stores raw mail: a message's bytes are fetched again from the
-mailbox at filing time and checked against the stored SHA-256.
+A filed message lands on the matter as an HTML copy, each attachment as its own file, with one note recording the filing; Doc Tender names and folders the files. Mail sent from a matter files its sent copy back there.
 
-Mail credentials are never settings, files or columns. Admins (firm and court accounts)
-and mailbox owners (personal accounts) enter them at runtime on the Mail accounts tab;
-each IMAP password or OAuth token set goes straight to the core's module secret store
-under `account/<account id>/<kind>`.
+The module stores each message's cleaned-up text and a fingerprint of the original. At filing time it fetches the original from the mailbox again and checks that it still matches. Reading a message in Togavsu never marks it read in the mailbox.
 
-## What it does
+## Three kinds of account
 
-- **Accounts:** personal, filing and court accounts, with an after-filing action each
-  (label, move, delete on filing accounts only), pause, resume and remove. Gmail and
-  Microsoft connect by OAuth with PKCE in a top-level window; IMAP takes host, ports,
-  security and login.
-- **Sync:** a polling loop per account, one run at a time under an advisory lock, with
-  IMAP UID resume and UIDVALIDITY resets, Gmail history ids and Graph delta links.
-  Reading never marks mail read. Trash, Junk, Drafts, Filed and Review-Later are never
-  read.
-- **Matching** (spec 8.3): plus-address token, thread, address, court case number with
-  party corroboration, court caption names, and an optional model pick for court
-  notices through the core's AI calls.
-- **Filing:** an HTML copy with the body sanitized and links kept, each real attachment
-  as its own file linked to the copy, one note, and the account's after-filing action
-  once the note is written. Every step carries an idempotency key, so an interrupted
-  filing resumes without duplicates.
-- **Unfiled queue** with suggestions, file, defer, restore, dismiss with a reason, retry,
-  and File without attachments when the mailbox no longer holds the message.
-- **Compose:** quick email, reply, reply all and forward from a matter, with matter
-  files attached and the sent copy filed back to the matter.
-- **System mail:** the core's system mail through the account marked for it (CC-1).
-- **Outlook add-in** (`outlook-addin/`) with device grants: suggest, file and plus
-  addresses.
-- **Search, Inbox and Unfiled widgets, the matter Mail tab and Recent mail panel, and the
-  filing summary.**
+| Account | Who connects it | After a clean filing, by default |
+| --- | --- | --- |
+| **Personal** | Anyone but an accountant or client, for their own mailbox; an admin can connect one for someone else | Gets a Filed label and stays put |
+| **Filing** (for example clients@) | An admin | Deleted from the mailbox once the note is written |
+| **Court** (the e-filing notice mailbox) | An admin | Marked read and moved to a Filed folder, the one choice a court account has. Sending starts off |
 
-Every action is a JSON endpoint under `/m/email/api/`, listed in
-`/m/email/api/openapi.json`; the pages' forms post to the same endpoints.
+Personal mail shows only to its owner; admins can pause or remove any account. Filing accounts take plus addresses: mail to `filing+2026-0042@yourfirm.com` files to matter 2026-0042.
 
-## Layout
+## How mail finds its matter
 
-```
-cmd/email/                 serve and package subcommands
-email.go                   wiring: Config, New, Handler, Run, package files
-internal/server/           pages, JSON API, queue, accounts, OAuth, hooks, add-in API
-internal/syncer/           the polling loop, processing, re-match, notices, summary
-internal/match/            the matching rules over the core's matchMail answer
-internal/filing/           filing a message to a matter
-internal/send/             MIME building, quick email, replies, system mail
-internal/provider/         the adapter interface; gmail/, graph/, imapsmtp/, fake/
-internal/smtpsend/         context-bound SMTP that requires TLS
-internal/mailparse/        MIME parsing; internal/render/ the HTML sanitizer
-internal/oauth/            PKCE, token exchange and refresh
-internal/coreapi/          core API client
-internal/store/            mod_email reads and writes
-internal/packaging/        packaging and signing on the core's pkg/modulekit
-internal/bootstrap/        the only environment reads
-internal/kittest/          the installable package files and throwaway test keys
-coresuite/                 acceptance suite on the real core (pkg/modulekit/coretest)
-internal/fakecore/         in-memory core for tests
-internal/pgtest/           scratch Postgres schema for tests
-internal/testmail/         synthetic messages, a test SMTP listener and test certs
-outlook-addin/             the add-in manifest template and task pane
-package/                   togavsu-module.yaml, pending.yaml and migrations 0001 to 0005
-```
+The module stops at the first test that decides:
 
-## Build and test
+1. **Already filed.** A message already on a matter is marked a duplicate.
+2. **Plus address** (filing accounts). A matter number, a case number, or the last name of a client with exactly one matter that's open or on hold.
+3. **Thread.** A reply follows a filed message to its matter while that matter is open or on hold.
+4. **Court notice** (court accounts). First the full case number, checked against the client's last name in the caption; then the client's full name in the caption. Last, with **Let the model pick** on, the firm's AI provider picks among matters whose client shares the caption's surname.
+5. **Address** (filing and personal accounts). The sender's or recipient's address has to belong to exactly one contact who is a party on exactly one open or on-hold matter. Firm addresses never count.
+
+By default the case number patterns are Missouri's trial format (`26AB-CV00123-01`) and appellate format (`SC101234`, `ED112345`). A firm in another state changes them in settings. [docs/SPEC.md](docs/SPEC.md) has every rule, down to the reason each unplaced message records.
+
+Unfiled mail gets matched again every hour, and whenever a matter or contact changes. Personal mail from a non-contact stays in the inbox, out of the queue. A message whose only candidate is a walled matter waits for someone on the wall.
+
+## What it leaves alone
+
+Mailbox rules, shared mailboxes opened by delegation, and the mailbox's own calendar and contacts stay outside the module. A filed court notice keeps its e-filing links live; the module doesn't download the documents behind them.
+
+## Before you install
+
+Get only what the firm's services need:
+
+- **Gmail:** an OAuth client in your Google Cloud project, with its client ID and secret, for the `gmail.modify` scope.
+- **Microsoft 365 or Outlook.com:** an app registration in Microsoft Entra, with its client ID and a client secret, for `Mail.ReadWrite`, `Mail.Send`, and `offline_access`.
+- **IMAP/SMTP:** your mail server's name or address.
+
+Register `https://<your Togavsu address>/m/email/oauth/callback` as the redirect URI in the Google client and the Microsoft app registration.
+
+## Install and connect
+
+1. Install **Email** from **Administrative > Modules and marketplace** with an admin sign-in. The signed file, `email.signed.json`, is also on this repository's release page for **Install from a file**.
+2. Approve the permissions and outside addresses. Declining a required permission cancels the install.
+3. In the Email card's **Settings**, enter the client IDs and secrets you have and any IMAP and SMTP servers.
+4. Open **Communications > Mail**, then **Mail accounts**. **Connect Gmail** and **Connect Microsoft** open the provider's sign-in in its own window. **Connect IMAP/SMTP** asks for the port, the encryption type (TLS or STARTTLS), the login, and the password, and accepts only the servers named in settings.
+
+Togavsu keeps passwords and sign-in tokens encrypted, out of the module's own records and logs. If you find a way to read stored passwords or someone else's mail, tell Chariton Media in private, as Togavsu's [SECURITY.md](https://github.com/CharitonMedia/togavsu/blob/main/SECURITY.md) explains.
+
+A new account is read back 30 days by default. When a sign-in stops working, the status reads `needs_reauth` beside **Reconnect**, and one notice goes to the owner (for a firm or court account, the admin who connected it).
+
+### Permissions and outside addresses
+
+Of the eleven permissions, these three are optional:
+
+| Permission | Declined, you lose |
+| --- | --- |
+| `ai:use` | The AI pick for court notices; those notices go to the queue |
+| `modules:read` | The Outlook add-in |
+| `mail:system` | Sending Togavsu's own mail through a connected account; SMTP keeps doing it |
+
+Every outside address is optional; decline the Google or Microsoft hosts the firm doesn't use. Your own server is reached only at the **IMAP server** (ports 993 and 143) and **SMTP server** (ports 587, 465, and 25) in settings. Every connection is encrypted, by TLS from the start or by STARTTLS.
+
+### Settings
+
+Besides the values above, the card sets the Microsoft tenant (`organizations` by default). **Firm mail domains** can stay empty unless the firm sends from a domain no connected account uses. People named in **Filing summary recipients** get a summary of what was filed, at most one every 60 minutes by default.
+
+**Record every send and deliver none** is for a staging copy of Togavsu; leave it off on the firm's real install.
+
+### Taking Email out
+
+An admin types `email` under **Remove** on the Email card to remove it. A reinstall finds the accounts and filings where removal left them. **Delete data** erases them instead, stored passwords and tokens included, once Togavsu has taken a fresh backup. Messages already filed on a matter aren't touched either way.
+
+## Day to day
+
+Unfiled mail waits under **Communications > Unfiled email**. **File** shows a preview beside a matter picker with suggestions first. To put a message off, **Defer** moves it to a Review-Later folder in the mailbox. **Dismiss** asks for a reason and, on a filing account, deletes the message. If the mailbox lost a message, **File without attachments** files the stored text and names the missing attachments in the note.
+
+Send from **Quick create > New email** or **Email the client** on a matter. Attachments come from the matter's files, up to 20 MB in all.
+
+## Togavsu's own mail
+
+Password resets and notices go by the SMTP settings in **Administrative > Notifications and mail**. To route them through a connected account, mark it **System mail** on the Mail accounts tab, then turn on **Send Through Email Module** on that admin tab. If the marked account loses its connection, Togavsu falls back to SMTP, which works only while the SMTP settings stay filled in.
+
+## The Outlook add-in
+
+An admin downloads `manifest.xml` from the Mail accounts tab, with your Togavsu address already in it, and deploys it to the Microsoft 365 tenant or sideloads it. Outlook needs mailbox requirement set 1.14.
+
+In Outlook, choose **Sign in** in the add-in and approve the device in Togavsu. The add-in suggests a matter for the open message; pick or confirm one and press **File**. In a reply, **File sent copy to matter** files what you send, as long as a filing account has plus addressing.
+
+## Building and testing
+
+The JSON API behind every Email screen lives under `/m/email/api/`; `/m/email/api/openapi.json` describes it.
 
 ```
 gofmt -l .
@@ -84,75 +104,6 @@ TOGAVSU_TEST_DATABASE_URL='postgres://postgres:pg@127.0.0.1:5432/postgres?sslmod
 docker build -t togavsu-email .
 ```
 
-The module requires the core (`github.com/CharitonMedia/togavsu`, pinned in go.mod) for
-`pkg/modulekit` and `pkg/modulekit/coretest`; no replace directive or go.work is used.
+The Postgres tests make a `togavsu_email` database and give each test its own schema. The `coresuite/` tests use coretest, which opens the real core on a fresh database, installs the signed package, and runs every acceptance criterion through that core. The one part the core can't carry yet, refusing a hard delete of a matter, is written out and skipped with the reason; the core has no operation for it. For what the URL needs, see the [module kit's testing section](https://github.com/CharitonMedia/togavsu/blob/main/docs/modules/MODULE-KIT.md#testing-with-coretest). A fake provider stands in for Gmail, Microsoft, and IMAP; no test reaches a real mail server.
 
-The source passes the core's settings source check (`modulekit.CheckSource`, AC-030),
-test-support packages included, and `internal/packaging` holds it to that. Only
-`internal/bootstrap` reads the environment. Every fixed number (a spec rule, a protocol
-or format limit, a UUID offset, a strconv base) is a named constant in its package's
-`fixed.go`, spelled from `zero` and `one` as the core's matter-clock example does, and
-HTTP codes are `http.Status*`. What a firm adjusts is a setting in the manifest, read
-from the core with no default of the module's own.
-
-The unit Postgres tests use one scratch `mod_email_<random>` schema per test in the
-`togavsu_email` database. `coresuite/` composes the real core with coretest: it installs
-the signed package (trusted key, install, approval on the Modules tab), serves the module
-in process with the token, webhook secret and database login the core handed over, and
-drives the acceptance criteria through it: accounts connected through the core's secret
-store, sync, matching, filing, the queue, compose, the Outlook add-in with device grants
-minted and revoked by the core, system mail routed by the core, notices, the summary,
-and the court model pick against a local stand-in model. coretest makes and drops its
-own databases and roles. The one criterion part the core can't carry yet (a refused hard
-delete of a matter, for which the core has no operation) is written out and skipped with
-the reason. Without `TOGAVSU_TEST_DATABASE_URL` the database tests skip.
-
-No test reaches a real mail server or the network: mail comes from the fake mailbox set,
-the go-imap v2 in-memory server, a local SMTP listener and `httptest` stand-ins of the
-Gmail and Graph APIs, all on 127.0.0.1, with keys, certificates and tokens made at
-runtime. The acceptance tests at the repo root still run on the fake core.
-
-## Packaging and signing
-
-```sh
-email package -key <seed file> -out email.signed.json
-```
-
-The key file holds a base64 Ed25519 seed; the command prints the public key the admin
-adds as a trusted signing key. The image digest in the manifest stays a placeholder.
-
-`package/` keeps the whole package as the spec defines it, including the parts the
-spec's core changes add. `package/pending.yaml` lists any such part with the CORE item it
-waits on and one line on what it does. The pinned core now accepts every part that used
-to wait there (`container.system_mail` and scope `mail:system`, CORE-05; scope
-`module_secrets:write`, CORE-06; `notifications`, CORE-03; the `sidebar` section, icon,
-order and badge, CORE-08; `device_connect`, CORE-28), so the list is empty.
-
-The manifest's `network:` list names every outside address the module uses: Google's and
-Microsoft's sign-in and mail APIs, and the firm's own mail server through the admin-only
-**IMAP server** (`imap_host`, ports 993 and 143) and **SMTP server** (`smtp_host`, ports
-587, 465 and 25) settings. IMAP/SMTP accounts must use those servers; the accounts API
-defaults to them and refuses any other host. All outside traffic goes through the core's
-proxy: HTTPS with `modulekit.HTTPClient`, IMAP and SMTP with `modulekit.DialProxy`.
-
-The package command builds with the kit's `modulekit.BuildInstallable`: it holds back the
-pending parts the pinned core refuses, runs the core's install checks on the rest, signs
-it, and prints one line per held-back part with its CORE item (and one per pending entry
-that held nothing back). A part the core accepts is never held back, so each returns on
-its own when its CORE item lands, with no edit here. The command refuses to sign while the
-core refuses anything `pending.yaml` doesn't cover; `pending.yaml` itself never ships. No
-migration is held back: every statement installs on the pinned core.
-
-`internal/packaging` builds and signs the package with a key made at runtime on every
-test run, verifies the signature, and runs `modulekit.Check` on the signed files. It fails
-when Build errors, when the core refuses a part `pending.yaml` misses, and when a pending
-entry holds nothing back (take that entry out). CI also runs
-`go run github.com/CharitonMedia/togavsu/cmd/togavsu-module check -installable package`.
-Don't sign a release with `togavsu-module package -dir package`: that command reads every
-file in the directory and would ship `package/files.go`, the Go file that embeds it. Use
-`email package`, which packs the embedded files.
-
-## License
-
-Same as Togavsu: source-available terms modeled on the Business Source License 1.1. See
-[LICENSE](LICENSE).
+Build the signed package with `email package -key <seed file> -out email.signed.json`. Make the seed file first; the [module kit](https://github.com/CharitonMedia/togavsu/blob/main/docs/modules/MODULE-KIT.md#cmdtogavsu-module) gives the `openssl` line. When a bug involves a message, describe it in your [issue](https://github.com/CharitonMedia/togavsu-email/issues) instead of pasting it.
