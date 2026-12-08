@@ -201,7 +201,7 @@ type ContextToken struct {
 // ExchangeDevice trades an Outlook add-in device secret for a 10-minute context token
 // (CORE-28, exchangeModuleDeviceGrant).
 func (c *Client) ExchangeDevice(ctx context.Context, secret, matterID string) (ContextToken, error) {
-	body := map[string]any{"device_secret": secret}
+	body := map[string]any{"secret": secret}
 	if matterID != "" {
 		body["matter_id"] = matterID
 	}

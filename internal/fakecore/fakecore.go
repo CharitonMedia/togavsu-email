@@ -1165,7 +1165,7 @@ func (c *Core) aiCall(w http.ResponseWriter, r *http.Request, a actor) {
 
 func (c *Core) exchangeDevice(w http.ResponseWriter, r *http.Request, _ actor) {
 	var req struct {
-		DeviceSecret string `json:"device_secret"`
+		DeviceSecret string `json:"secret"`
 		MatterID     string `json:"matter_id"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req)

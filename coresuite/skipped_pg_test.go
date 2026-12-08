@@ -4,12 +4,14 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/CharitonMedia/togavsu/pkg/modulekit/coretest"
 
+	email "github.com/CharitonMedia/togavsu-email"
 	"github.com/CharitonMedia/togavsu-email/internal/server"
 	"github.com/CharitonMedia/togavsu-email/internal/testmail"
 )
@@ -299,7 +301,8 @@ func TestMODEML22SanitizedCopy(t *testing.T) {
 	if len(fs) != 1 {
 		t.Fatalf("filings %+v", fs)
 	}
-	body := k.Admin.Must(http.StatusOK, http.MethodGet, "/api/v1/files/"+fs[0].HTMLFileID+"/download", nil).Body
+	file := k.Admin.Must(http.StatusOK, http.MethodGet, "/api/v1/files/"+fs[0].HTMLFileID, nil).JSON
+	body := k.Admin.Must(http.StatusOK, http.MethodGet, "/api/v1/files/"+fs[0].HTMLFileID+"/versions/"+str(t, file, "current_version_id")+"/download", nil).Body
 	if strings.Contains(body, "<script") || strings.Contains(body, "onclick") || strings.Contains(body, "t.png") || !strings.Contains(body, `href="https://example.test/a"`) {
 		t.Fatalf("copy %s", body)
 	}
@@ -446,22 +449,80 @@ func (k *kcore) addin(method, path, device string, body []byte) (*http.Response,
 	return k.direct(method, path, body, http.Header{"Content-Type": {"application/json"}, server.DeviceHeader: {device}})
 }
 
+// device mints an add-in device grant for who through the core (createModuleDeviceGrant,
+// from who's signed-in session) and returns its id and secret.
+func (k *kcore) device(who string) (id, secret string) {
+	k.t.Helper()
+	r := k.user(who).Must(http.StatusCreated, http.MethodPost, "/api/v1/me/module-devices", map[string]any{"module_id": email.ID, "name": "Outlook"})
+	return str(k.t, r.JSON, "id"), str(k.t, r.JSON, "secret")
+}
+
+// addinJSON posts body to the add-in API with a device secret.
+func (k *kcore) addinJSON(path, device string, body any) (*http.Response, []byte) {
+	k.t.Helper()
+	b, err := json.Marshal(body)
+	if err != nil {
+		k.t.Fatal(err)
+	}
+	return k.addin(http.MethodPost, path, device, b)
+}
+
 // MOD-EML-39: a revoked device grant is 401 and files nothing.
 func TestMODEML39RevokedDevice(t *testing.T) {
 	k := newCore(t)
-	device := "revoked-" + randomHex(8) // minted and revoked through CORE-28's grant API
-	resp, _ := k.addin(http.MethodPost, "/addin/api/file", device, []byte(`{"matter_id":"`+k.Open+`"}`))
+	k.connect(coretest.Attorney, "personal", "ada@"+firmDomain)
+	id, device := k.device(coretest.Attorney)
+	if resp, b := k.addin(http.MethodGet, "/addin/api/ping", device, nil); resp.StatusCode != http.StatusOK {
+		t.Fatalf("live grant: %d %s", resp.StatusCode, b)
+	}
+	k.user(coretest.Attorney).Must(http.StatusNoContent, http.MethodDelete, "/api/v1/me/module-devices/"+id, nil)
+	raw := inbound(clientAddr, "ada@"+firmDomain, "From Outlook", "x").Raw()
+	resp, _ := k.addinJSON("/addin/api/file", device, map[string]any{"matter_id": k.Open, "raw_base64": base64.StdEncoding.EncodeToString(raw)})
 	if resp.StatusCode != http.StatusUnauthorized || len(k.filings()) != 0 {
 		t.Fatalf("%d", resp.StatusCode)
+	}
+	if resp, _ := k.addin(http.MethodGet, "/addin/api/ping", "never-issued-"+randomHex(8), nil); resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unknown grant: %d", resp.StatusCode)
 	}
 }
 
 // MOD-EML-40: filing the same item twice from the add-in makes one filing.
 func TestMODEML40AddinTwice(t *testing.T) {
+	k := newCore(t)
+	k.connect(coretest.Attorney, "personal", "ada@"+firmDomain)
+	_, device := k.device(coretest.Attorney)
+	raw := withParts(inbound(clientAddr, "ada@"+firmDomain, "From Outlook", "x")).Raw()
+	for i := 0; i < 2; i++ {
+		resp, b := k.addinJSON("/addin/api/file", device, map[string]any{"matter_id": k.Open, "raw_base64": base64.StdEncoding.EncodeToString(raw)})
+		if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+			t.Fatalf("try %d: %d %s", i, resp.StatusCode, b)
+		}
+	}
+	if fs := k.filings(); len(fs) != 1 || fs[0].How != "addin" {
+		t.Fatalf("filings %+v", fs)
+	}
+	if n := len(k.coreNotes(k.Open)); n != 1 {
+		t.Fatalf("%d notes", n)
+	}
+	if n := len(k.coreFiles(k.Open)); n != 3 {
+		t.Fatalf("%d files", n)
+	}
 }
 
 // MOD-EML-41: the add-in suggests a walled matter only to a user on the wall.
 func TestMODEML41AddinWalledSuggestion(t *testing.T) {
+	k := newCore(t)
+	walled, _ := k.Matter("Estate of Quill", "quill@client.example", nil)
+	k.Wall(walled, k.Attorney)
+	body := map[string]any{"from": "quill@client.example", "to": []string{"ada@" + firmDomain}, "subject": "Question"}
+	_, onWall := k.device(coretest.Attorney)
+	if resp, b := k.addinJSON("/addin/api/suggest", onWall, body); resp.StatusCode != http.StatusOK || !strings.Contains(string(b), walled) {
+		t.Fatalf("on the wall: %d %s", resp.StatusCode, b)
+	}
+	_, offWall := k.device(coretest.Staff)
+	if resp, b := k.addinJSON("/addin/api/suggest", offWall, body); resp.StatusCode != http.StatusOK || strings.Contains(string(b), walled) || strings.Contains(string(b), "Quill") {
+		t.Fatalf("off the wall: %d %s", resp.StatusCode, b)
+	}
 }
 
 // MOD-EML-42 and 45: a signed system mail sends once, a replay returns the same id, and
