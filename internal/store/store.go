@@ -996,6 +996,17 @@ ON CONFLICT (idempotency_key) DO NOTHING`, o.ID, nullStr(o.AccountID), o.Kind, o
 	return true, nil
 }
 
+// ClaimFailedOutbound moves a failed send back to queued so one caller can try it
+// again. It reports false when another caller claimed it first.
+func (s *Store) ClaimFailedOutbound(ctx context.Context, id string) (bool, error) {
+	res, err := s.DB.ExecContext(ctx, `UPDATE outbound SET status = 'queued' WHERE id = $1 AND status = 'failed'`, id)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == one, err
+}
+
 // OutboundByKey reads a send by idempotency key.
 func (s *Store) OutboundByKey(ctx context.Context, key string) (Outbound, error) {
 	var o Outbound
