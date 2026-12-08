@@ -99,10 +99,13 @@ The unit Postgres tests use one scratch `mod_email_<random>` schema per test in 
 `togavsu_email` database. `coresuite/` composes the real core with coretest: it installs
 the signed package (trusted key, install, approval on the Modules tab), serves the module
 in process with the token, webhook secret and database login the core handed over, and
-drives each acceptance criterion the pinned core supports. coretest makes and drops its
-own databases and roles. A criterion that needs a core item the pinned core lacks is
-written out and skipped with `needs CORE-NN`. Without `TOGAVSU_TEST_DATABASE_URL` the
-database tests skip.
+drives the acceptance criteria through it: accounts connected through the core's secret
+store, sync, matching, filing, the queue, compose, the Outlook add-in with device grants
+minted and revoked by the core, system mail routed by the core, notices, the summary,
+and the court model pick against a local stand-in model. coretest makes and drops its
+own databases and roles. The one criterion part the core can't carry yet (a refused hard
+delete of a matter, for which the core has no operation) is written out and skipped with
+the reason. Without `TOGAVSU_TEST_DATABASE_URL` the database tests skip.
 
 No test reaches a real mail server or the network: mail comes from the fake mailbox set,
 the go-imap v2 in-memory server, a local SMTP listener and `httptest` stand-ins of the

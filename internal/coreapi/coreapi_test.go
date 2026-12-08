@@ -35,3 +35,26 @@ func TestIsScopeDenied(t *testing.T) {
 		}
 	}
 }
+
+// matchMail's answer decodes as the contract shapes it (MailMatchResult): each matter
+// carries one via string, and a contact's id is "id".
+func TestMatchMailDecodesContract(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"contacts_by_address":{"pat@client.example.test":[{"id":"c1","given_name":"Pat","family_name":"Doe","full_name":"Pat Doe","kind":"person"}]},`+
+			`"matters":[{"id":"m1","number":"2026-0042","name":"Doe v. Roe","status":"open","case_number":"","practice_area":"","clients":[{"given_name":"Pat","family_name":"Doe"}],"via":"address"}],`+
+			`"match_token":"tok"}`)
+	}))
+	defer srv.Close()
+	c := &Client{Base: srv.URL, Token: "test-token-" + t.Name(), HTTP: srv.Client()}
+	ans, err := c.MatchMail(context.Background(), Service, MatchRequest{Addresses: []string{"pat@client.example.test"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cs := ans.ContactsByAddress["pat@client.example.test"]; len(cs) != 1 || cs[0].ContactID != "c1" {
+		t.Fatalf("contacts %+v", ans.ContactsByAddress)
+	}
+	if len(ans.Matters) != 1 || !ans.Matters[0].HasVia("address") || ans.MatchToken != "tok" {
+		t.Fatalf("matters %+v", ans)
+	}
+}

@@ -155,20 +155,26 @@ func TestMODEML17CourtAIPick(t *testing.T) {
 		return e, e.m42.ID, m2.ID
 	}
 	e, _, pick := setup(t)
-	e.core.AI = func(map[string]any) map[string]any { return map[string]any{"matter_id": pick} }
+	e.core.AI = func(map[string]any) map[string]any {
+		return map[string]any{"text": `{"matter": "2026-0070", "why": "Rivera"}`}
+	}
 	e.sync()
 	e.filedTo(t, pick, "auto_court_ai")
 
 	e2, _, _ := setup(t)
 	outsider := e2.core.AddMatter("2026-0071", "Unrelated", "open", "")
-	e2.core.AI = func(map[string]any) map[string]any { return map[string]any{"matter_id": outsider.ID} }
+	e2.core.AI = func(map[string]any) map[string]any {
+		return map[string]any{"text": `{"matter": "` + outsider.Number + `"}`}
+	}
 	e2.sync()
 	if n := len(e2.filings()); n != 0 {
 		t.Fatalf("filed %d to a non-candidate", n)
 	}
 
 	e3, _, _ := setup(t)
-	e3.core.AI = func(map[string]any) map[string]any { return map[string]any{"matter_id": ""} }
+	e3.core.AI = func(map[string]any) map[string]any {
+		return map[string]any{"text": `{"matter": "none", "why": "no fit"}`}
+	}
 	e3.sync()
 	if e3.core.AICalls != 1 {
 		t.Fatalf("AI calls %d", e3.core.AICalls)

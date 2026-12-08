@@ -4,38 +4,34 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/CharitonMedia/togavsu/pkg/modulekit/coretest"
 
+	email "github.com/CharitonMedia/togavsu-email"
 	"github.com/CharitonMedia/togavsu-email/internal/server"
 	"github.com/CharitonMedia/togavsu-email/internal/testmail"
 )
 
-// The criteria below need core items the pinned core lacks. Each is written against the
-// real core and skipped first with the item that unblocks it; when the item lands, the
-// skip comes out and the body runs as is. Connecting a mailbox stores its password with
-// putModuleSecret and every sync opens it with getModuleSecret, so everything that
-// reads a mailbox needs CORE-06; everything that files also needs matchMail (CORE-26),
-// a filing grant (CORE-27), publishFile with origin (CORE-16) and the core writing notes
-// to core.notes (notesGap).
-
-const (
-	needsSecrets = "needs CORE-06: connecting a mailbox stores its password with putModuleSecret, and each sync reads it back with getModuleSecret"
-	needsMatch   = "needs CORE-06, CORE-26 and CORE-27: the mailbox password (CORE-06), matchMail (CORE-26) and a filing grant for each automatic filing (CORE-27)"
-	needsFile    = "needs CORE-06, CORE-27 and CORE-16: the mailbox password (CORE-06), a filing grant (CORE-27) and publishFile with origin (CORE-16)"
-	needsDevice  = "needs CORE-28: the core minting, exchanging and revoking add-in device grants"
-	needsSystem  = "needs CORE-05 and CORE-06: the mail:system scope and container.system_mail (CORE-05), and the system mail account's password (CORE-06)"
-)
+// The criteria below read real mailboxes (the fake mailbox set behind each connected
+// account): each account's password goes through the core's secret store (CORE-06),
+// matching through matchMail (CORE-26), each automatic filing through a filing grant
+// (CORE-27) and publishFile with origin (CORE-16), add-in calls through device grants
+// (CORE-28), notices through createNotification (CORE-03), and system mail through the
+// core's router (CORE-05).
 
 // MOD-EML-01: the password goes only to the core's secret store.
 func TestMODEML01PasswordOnlyInSecretStore(t *testing.T) {
-	t.Skip(needsSecrets)
 	k := newCore(t)
 	a := k.connect(coretest.Admin, "filing", filingAddr)
-	for _, tbl := range []string{"accounts", "account_events", "outbound"} {
+	for _, tbl := range []string{"accounts", "folders", "oauth_states", "outbound"} {
 		if n := k.count(`SELECT count(*) FROM `+tbl+` t WHERE t::text LIKE '%' || $1 || '%'`, a.password); n != 0 {
 			t.Fatalf("%s holds the password", tbl)
 		}
@@ -50,7 +46,6 @@ func TestMODEML01PasswordOnlyInSecretStore(t *testing.T) {
 
 // MOD-EML-04: a sign-in failure sets needs_reauth and notifies the owner once.
 func TestMODEML04SignInFailureNotifiesOnce(t *testing.T) {
-	t.Skip("needs CORE-06 and CORE-03: the mailbox password (CORE-06) and the email.account_problem notification kind (CORE-03)")
 	k := newCore(t)
 	a := k.connect(coretest.Attorney, "personal", "ada@"+firmDomain)
 	k.box(a.Address).FailSignIn = true
@@ -68,7 +63,6 @@ func TestMODEML04SignInFailureNotifiesOnce(t *testing.T) {
 // MOD-EML-06: two concurrent syncs of the same 3 messages make 3 rows and no
 // duplicate filing.
 func TestMODEML06ConcurrentSync(t *testing.T) {
-	t.Skip(needsSecrets)
 	k := newCore(t)
 	k.connect(coretest.Admin, "filing", filingAddr)
 	for i := 0; i < 3; i++ {
@@ -88,7 +82,6 @@ func TestMODEML06ConcurrentSync(t *testing.T) {
 
 // MOD-EML-07: a changed UIDVALIDITY re-reads the folder with no duplicates.
 func TestMODEML07UIDValidity(t *testing.T) {
-	t.Skip(needsSecrets)
 	k := newCore(t)
 	k.connect(coretest.Admin, "filing", filingAddr)
 	k.box(filingAddr).Deliver("INBOX", inbound("stranger@else.example", filingAddr, "One", "x").Raw())
@@ -102,7 +95,6 @@ func TestMODEML07UIDValidity(t *testing.T) {
 
 // MOD-EML-08: reading never marks a message read at the provider.
 func TestMODEML08ReadingNeverMarksRead(t *testing.T) {
-	t.Skip(needsSecrets)
 	k := newCore(t)
 	k.connect(coretest.Attorney, "personal", "ada@"+firmDomain)
 	k.box("ada@"+firmDomain).Deliver("INBOX", inbound("friend@else.example", "ada@"+firmDomain, "Lunch", "x").Raw())
@@ -119,7 +111,6 @@ func TestMODEML08ReadingNeverMarksRead(t *testing.T) {
 
 // MOD-EML-09: a message gone between list and fetch is skipped and not retried.
 func TestMODEML09GoneBetweenListAndFetch(t *testing.T) {
-	t.Skip(needsSecrets)
 	k := newCore(t)
 	k.connect(coretest.Admin, "filing", filingAddr)
 	ref := k.box(filingAddr).Deliver("INBOX", inbound("stranger@else.example", filingAddr, "Gone", "x").Raw())
@@ -133,7 +124,6 @@ func TestMODEML09GoneBetweenListAndFetch(t *testing.T) {
 
 // MOD-EML-10: Trash, Junk, Drafts, Filed and Review-Later are never read.
 func TestMODEML10SkippedFolders(t *testing.T) {
-	t.Skip(needsSecrets)
 	k := newCore(t)
 	k.connect(coretest.Admin, "filing", filingAddr)
 	for _, f := range []string{"Trash", "Junk", "Drafts", "Filed", "Review-Later"} {
@@ -156,7 +146,6 @@ func (k *kcore) matched(to string, m testmail.Msg) {
 
 // MOD-EML-11: mail from the client of exactly one open matter files there.
 func TestMODEML11FilesByAddress(t *testing.T) {
-	t.Skip(needsMatch)
 	k := newCore(t)
 	k.connect(coretest.Admin, "filing", filingAddr)
 	k.matched(filingAddr, inbound(clientAddr, filingAddr, "Question", "x"))
@@ -167,19 +156,25 @@ func TestMODEML11FilesByAddress(t *testing.T) {
 
 // MOD-EML-12: one address on two contacts, or one contact on two open matters, queues.
 func TestMODEML12Ambiguous(t *testing.T) {
-	t.Skip(needsMatch)
 	k := newCore(t)
 	k.connect(coretest.Admin, "filing", filingAddr)
-	k.Matter("Estate of Harlow II", clientAddr, nil)
+	// The client of the open matter is also the client of a second open matter.
+	second, _ := k.Matter("Estate of Harlow II", "", nil)
+	k.Admin.Must(http.StatusCreated, http.MethodPost, "/api/v1/matter-parties", map[string]any{"matter_id": second, "contact_id": k.ClientContact, "role": "client"})
 	k.matched(filingAddr, inbound(clientAddr, filingAddr, "Question", "x"))
 	if st := k.statuses(); st["unfiled:multiple_open_matters"] != 1 {
+		t.Fatalf("statuses %v", st)
+	}
+	// A second contact holds the same address.
+	k.Matter("Estate of Pell", clientAddr, nil)
+	k.matched(filingAddr, inbound(clientAddr, filingAddr, "Another question", "x"))
+	if st := k.statuses(); st["unfiled:multiple_contacts"] != 1 {
 		t.Fatalf("statuses %v", st)
 	}
 }
 
 // MOD-EML-13: a plus token files even from an unknown sender.
 func TestMODEML13PlusToken(t *testing.T) {
-	t.Skip(needsMatch)
 	k := newCore(t)
 	k.connect(coretest.Admin, "filing", filingAddr)
 	number := str(t, k.matterOf(coretest.Admin, k.Open), "number")
@@ -191,7 +186,6 @@ func TestMODEML13PlusToken(t *testing.T) {
 
 // MOD-EML-14: a court notice for a suffixed case number never files to the shorter one.
 func TestMODEML14CaseNumberSuffix(t *testing.T) {
-	t.Skip(needsMatch)
 	k := newCore(t)
 	k.connect(coretest.Admin, "court", courtAddr)
 	k.Matter("Estate of Brandt", "", map[string]any{"case_number": "26AB-CV00123"})
@@ -203,7 +197,6 @@ func TestMODEML14CaseNumberSuffix(t *testing.T) {
 
 // MOD-EML-15: a matching case number with the wrong party queues with its reason.
 func TestMODEML15PartyMismatch(t *testing.T) {
-	t.Skip(needsMatch)
 	k := newCore(t)
 	k.connect(coretest.Admin, "court", courtAddr)
 	k.Matter("Estate of Brandt", "", map[string]any{"case_number": "26AB-CV00777"})
@@ -215,10 +208,10 @@ func TestMODEML15PartyMismatch(t *testing.T) {
 
 // MOD-EML-16: court mail files to a closed matter; client mail never does.
 func TestMODEML16ClosedMatters(t *testing.T) {
-	t.Skip(needsMatch)
 	k := newCore(t)
 	k.connect(coretest.Admin, "court", courtAddr)
-	closed, _ := k.Matter("Estate of Brandt", "brandt@client.example", map[string]any{"case_number": "26AB-CV00888", "status": "closed"})
+	closed, _ := k.Matter("Estate of Brandt", "brandt@client.example", map[string]any{"case_number": "26AB-CV00888"})
+	k.Admin.Must(http.StatusOK, http.MethodPost, "/api/v1/matters/"+closed+"/close", map[string]any{"reason": "Synthetic close."})
 	k.matched(courtAddr, inbound("noticing@court.example", courtAddr, "Notice 26AB-CV00888 Brandt", "x"))
 	if fs := k.filings(); len(fs) != 1 || fs[0].MatterID != closed {
 		t.Fatalf("court filings %+v", fs)
@@ -230,14 +223,83 @@ func TestMODEML16ClosedMatters(t *testing.T) {
 	}
 }
 
-// MOD-EML-17: court AI pick files a named candidate and nothing else.
+// aiStub points the core's AI tab at a local OpenAI-compatible stand-in that answers
+// every chat call with *reply and records each prompt. No real model is reached.
+func (k *kcore) aiStub(reply *string) *[]string {
+	k.t.Helper()
+	var mu sync.Mutex
+	prompts := &[]string{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/chat/completions") {
+			http.NotFound(w, r)
+			return
+		}
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		*prompts = append(*prompts, string(b))
+		content := *reply
+		mu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []map[string]any{{"message": map[string]string{"content": content}}},
+			"usage":   map[string]int{"prompt_tokens": 1, "completion_tokens": 1},
+		})
+	}))
+	k.t.Cleanup(srv.Close)
+	for key, v := range map[string]string{"ai.primary_provider": "compatible", "ai.compatible_base_url": srv.URL,
+		"ai.compatible_api_key": "synthetic-ai-key", "ai.primary_strong_model": "stub-strong", "ai.primary_fast_model": "stub-fast"} {
+		k.Admin.Must(http.StatusOK, http.MethodPatch, "/api/v1/settings/"+key, map[string]any{"value": v})
+	}
+	return prompts
+}
+
+// MOD-EML-17: court AI pick files a named candidate and nothing else; "none" is not
+// asked again.
 func TestMODEML17CourtAIPick(t *testing.T) {
-	t.Skip("needs CORE-06, CORE-26 and CORE-27, and an AI provider the composed core can be pointed at in tests")
+	// The caption names only the surname Harlow, on two matters, so the model picks.
+	// reply may name the open matter's number: %s.
+	setup := func(t *testing.T, reply string) (*kcore, *[]string) {
+		k := newCore(t)
+		k.Matter("Purchase for Harlow", "", nil)
+		reply = strings.ReplaceAll(reply, "%s", str(t, k.matterOf(coretest.Admin, k.Open), "number"))
+		prompts := k.aiStub(&reply)
+		k.connect(coretest.Admin, "court", courtAddr)
+		k.box(courtAddr).Deliver("INBOX", inbound("noticing@court.example", courtAddr, "Notice of filing", "Harlow v. Acme Holdings. A document was filed.").Raw())
+		return k, prompts
+	}
+
+	t.Run("candidate", func(t *testing.T) {
+		k, prompts := setup(t, `{"matter": "%s", "why": "Harlow estate"}`)
+		k.sync()
+		if fs := k.filings(); len(fs) != 1 || fs[0].MatterID != k.Open || fs[0].How != "auto_court_ai" {
+			t.Fatalf("filings %+v; statuses %v; log %s", fs, k.statuses(), k.logs)
+		}
+		if len(*prompts) != 1 || !strings.Contains((*prompts)[0], "Candidate matters") || !strings.Contains((*prompts)[0], "Purchase for Harlow") {
+			t.Fatalf("prompts %v", *prompts)
+		}
+	})
+	t.Run("not a candidate", func(t *testing.T) {
+		k, _ := setup(t, `{"matter": "1999-0001", "why": "elsewhere"}`)
+		k.sync()
+		if fs := k.filings(); len(fs) != 0 {
+			t.Fatalf("filed %+v", fs)
+		}
+		if st := k.statuses(); st["unfiled:ai_pick_not_candidate"] != 1 {
+			t.Fatalf("statuses %v", st)
+		}
+	})
+	t.Run("none", func(t *testing.T) {
+		k, prompts := setup(t, `{"matter": "none", "why": "no fit"}`)
+		k.sync()
+		k.m.Syncer.Kick()
+		k.sync()
+		if st := k.statuses(); st["unfiled:ai_none"] != 1 || len(*prompts) != 1 {
+			t.Fatalf("statuses %v, %d prompts", st, len(*prompts))
+		}
+	})
 }
 
 // MOD-EML-18: a reply in a filed thread files there from an unknown address.
 func TestMODEML18Thread(t *testing.T) {
-	t.Skip(needsMatch)
 	k := newCore(t)
 	k.connect(coretest.Admin, "filing", filingAddr)
 	first := inbound(clientAddr, filingAddr, "Will", "x")
@@ -252,7 +314,6 @@ func TestMODEML18Thread(t *testing.T) {
 
 // MOD-EML-20: one message in a personal and a filing account files once.
 func TestMODEML20DuplicateAcrossAccounts(t *testing.T) {
-	t.Skip(needsMatch)
 	k := newCore(t)
 	k.connect(coretest.Admin, "filing", filingAddr)
 	k.connect(coretest.Attorney, "personal", "ada@"+firmDomain)
@@ -283,7 +344,6 @@ func withParts(m testmail.Msg) testmail.Msg {
 // MOD-EML-21: a filing with two attachments and an inline image makes three core files,
 // two attachment links and one note tagged email and email-in.
 func TestMODEML21FilesLinksAndNote(t *testing.T) {
-	t.Skip(needsMatch + "; publishFile with origin (CORE-16)")
 	k := newCore(t)
 	k.connect(coretest.Admin, "filing", filingAddr)
 	k.matched(filingAddr, withParts(inbound(clientAddr, filingAddr, "Will", "x")))
@@ -298,7 +358,6 @@ func TestMODEML21FilesLinksAndNote(t *testing.T) {
 
 // MOD-EML-22: the filed HTML copy has no script, handler or remote src and keeps links.
 func TestMODEML22SanitizedCopy(t *testing.T) {
-	t.Skip(needsMatch + "; publishFile with origin (CORE-16)")
 	k := newCore(t)
 	k.connect(coretest.Admin, "filing", filingAddr)
 	m := inbound(clientAddr, filingAddr, "Links", "x")
@@ -308,7 +367,8 @@ func TestMODEML22SanitizedCopy(t *testing.T) {
 	if len(fs) != 1 {
 		t.Fatalf("filings %+v", fs)
 	}
-	body := k.Admin.Must(http.StatusOK, http.MethodGet, "/api/v1/files/"+fs[0].HTMLFileID+"/download", nil).Body
+	file := k.Admin.Must(http.StatusOK, http.MethodGet, "/api/v1/files/"+fs[0].HTMLFileID, nil).JSON
+	body := k.Admin.Must(http.StatusOK, http.MethodGet, "/api/v1/files/"+fs[0].HTMLFileID+"/versions/"+str(t, file, "current_version_id")+"/download", nil).Body
 	if strings.Contains(body, "<script") || strings.Contains(body, "onclick") || strings.Contains(body, "t.png") || !strings.Contains(body, `href="https://example.test/a"`) {
 		t.Fatalf("copy %s", body)
 	}
@@ -317,7 +377,6 @@ func TestMODEML22SanitizedCopy(t *testing.T) {
 // MOD-EML-23: a filing interrupted after the second upload and resumed ends with three
 // files and one note.
 func TestMODEML23ResumedFiling(t *testing.T) {
-	t.Skip(needsMatch + "; publishFile with origin (CORE-16)")
 	k := newCore(t)
 	k.connect(coretest.Admin, "filing", filingAddr)
 	k.matched(filingAddr, withParts(inbound(clientAddr, filingAddr, "Resume", "x")))
@@ -330,7 +389,6 @@ func TestMODEML23ResumedFiling(t *testing.T) {
 // MOD-EML-24: after filing, a filing account deletes, a court account marks read and
 // moves to Filed, and a personal account labels.
 func TestMODEML24AfterFiling(t *testing.T) {
-	t.Skip(needsMatch + "; publishFile with origin (CORE-16)")
 	k := newCore(t)
 	k.connect(coretest.Admin, "filing", filingAddr)
 	k.matched(filingAddr, inbound(clientAddr, filingAddr, "Delete after", "x"))
@@ -342,7 +400,6 @@ func TestMODEML24AfterFiling(t *testing.T) {
 // MOD-EML-25: a raw message gone at filing time stays queued and files without
 // attachments on request.
 func TestMODEML25GoneAtFilingTime(t *testing.T) {
-	t.Skip(needsFile)
 	k := newCore(t)
 	k.connect(coretest.Admin, "filing", filingAddr)
 	ref := k.box(filingAddr).Deliver("INBOX", inbound("stranger@else.example", filingAddr, "Gone later", "x").Raw())
@@ -361,7 +418,6 @@ func TestMODEML25GoneAtFilingTime(t *testing.T) {
 // MOD-EML-26: a message from a personal Sent folder files with origin firm and an
 // email-out note.
 func TestMODEML26OutboundFromSent(t *testing.T) {
-	t.Skip(needsMatch + "; publishFile with origin (CORE-16)")
 	k := newCore(t)
 	k.connect(coretest.Attorney, "personal", "ada@"+firmDomain)
 	k.box("ada@"+firmDomain).Deliver("Sent", inbound("ada@"+firmDomain, clientAddr, "Update", "x").Raw())
@@ -375,7 +431,6 @@ func TestMODEML26OutboundFromSent(t *testing.T) {
 // MOD-EML-28: filing from the queue as staff files under that user and clears the
 // badge.
 func TestMODEML28QueueFileAsStaff(t *testing.T) {
-	t.Skip(needsFile)
 	k := newCore(t)
 	k.connect(coretest.Admin, "filing", filingAddr)
 	k.matched(filingAddr, inbound("stranger@else.example", filingAddr, "Queued", "x"))
@@ -393,7 +448,6 @@ func TestMODEML28QueueFileAsStaff(t *testing.T) {
 
 // MOD-EML-30: a deferred row stays deferred across 3 syncs and returns on Restore.
 func TestMODEML30DeferRestore(t *testing.T) {
-	t.Skip(needsSecrets)
 	k := newCore(t)
 	k.connect(coretest.Admin, "filing", filingAddr)
 	k.matched(filingAddr, inbound("stranger@else.example", filingAddr, "Later", "x"))
@@ -414,7 +468,6 @@ func TestMODEML30DeferRestore(t *testing.T) {
 // MOD-EML-35: a quick email with a matter file attached sends once, files one HTML copy
 // and one note, and the attachment matches the file version's SHA-256.
 func TestMODEML35QuickEmailWithMatterFile(t *testing.T) {
-	t.Skip("needs CORE-06 and CORE-16: the personal account's password to send (CORE-06) and publishFile with origin for the sent copy (CORE-16)")
 	k := newCore(t)
 	k.connect(coretest.Attorney, "personal", "ada@"+firmDomain)
 	data := []byte("synthetic matter file")
@@ -433,7 +486,6 @@ func TestMODEML35QuickEmailWithMatterFile(t *testing.T) {
 
 // MOD-EML-37: a failed provider send records failed, writes no note and answers 502.
 func TestMODEML37ProviderFailure(t *testing.T) {
-	t.Skip(needsSecrets)
 	k := newCore(t)
 	k.connect(coretest.Attorney, "personal", "ada@"+firmDomain)
 	k.box("ada@" + firmDomain).FailSend = http.ErrHandlerTimeout
@@ -445,7 +497,6 @@ func TestMODEML37ProviderFailure(t *testing.T) {
 
 // MOD-EML-38: a reply sets In-Reply-To and its sent copy files by thread.
 func TestMODEML38Reply(t *testing.T) {
-	t.Skip(needsMatch)
 	k := newCore(t)
 	k.connect(coretest.Attorney, "personal", "ada@"+firmDomain)
 	orig := inbound(clientAddr, "ada@"+firmDomain, "Will", "Ready?")
@@ -464,31 +515,85 @@ func (k *kcore) addin(method, path, device string, body []byte) (*http.Response,
 	return k.direct(method, path, body, http.Header{"Content-Type": {"application/json"}, server.DeviceHeader: {device}})
 }
 
+// device mints an add-in device grant for who through the core (createModuleDeviceGrant,
+// from who's signed-in session) and returns its id and secret.
+func (k *kcore) device(who string) (id, secret string) {
+	k.t.Helper()
+	r := k.user(who).Must(http.StatusCreated, http.MethodPost, "/api/v1/me/module-devices", map[string]any{"module_id": email.ID, "name": "Outlook"})
+	return str(k.t, r.JSON, "id"), str(k.t, r.JSON, "secret")
+}
+
+// addinJSON posts body to the add-in API with a device secret.
+func (k *kcore) addinJSON(path, device string, body any) (*http.Response, []byte) {
+	k.t.Helper()
+	b, err := json.Marshal(body)
+	if err != nil {
+		k.t.Fatal(err)
+	}
+	return k.addin(http.MethodPost, path, device, b)
+}
+
 // MOD-EML-39: a revoked device grant is 401 and files nothing.
 func TestMODEML39RevokedDevice(t *testing.T) {
-	t.Skip(needsDevice)
 	k := newCore(t)
-	device := "revoked-" + randomHex(8) // minted and revoked through CORE-28's grant API
-	resp, _ := k.addin(http.MethodPost, "/addin/api/file", device, []byte(`{"matter_id":"`+k.Open+`"}`))
+	k.connect(coretest.Attorney, "personal", "ada@"+firmDomain)
+	id, device := k.device(coretest.Attorney)
+	if resp, b := k.addin(http.MethodGet, "/addin/api/ping", device, nil); resp.StatusCode != http.StatusOK {
+		t.Fatalf("live grant: %d %s", resp.StatusCode, b)
+	}
+	k.user(coretest.Attorney).Must(http.StatusNoContent, http.MethodDelete, "/api/v1/me/module-devices/"+id, nil)
+	raw := inbound(clientAddr, "ada@"+firmDomain, "From Outlook", "x").Raw()
+	resp, _ := k.addinJSON("/addin/api/file", device, map[string]any{"matter_id": k.Open, "raw_base64": base64.StdEncoding.EncodeToString(raw)})
 	if resp.StatusCode != http.StatusUnauthorized || len(k.filings()) != 0 {
 		t.Fatalf("%d", resp.StatusCode)
+	}
+	if resp, _ := k.addin(http.MethodGet, "/addin/api/ping", "never-issued-"+randomHex(8), nil); resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unknown grant: %d", resp.StatusCode)
 	}
 }
 
 // MOD-EML-40: filing the same item twice from the add-in makes one filing.
 func TestMODEML40AddinTwice(t *testing.T) {
-	t.Skip(needsDevice + "; filing also needs CORE-16")
+	k := newCore(t)
+	k.connect(coretest.Attorney, "personal", "ada@"+firmDomain)
+	_, device := k.device(coretest.Attorney)
+	raw := withParts(inbound(clientAddr, "ada@"+firmDomain, "From Outlook", "x")).Raw()
+	for i := 0; i < 2; i++ {
+		resp, b := k.addinJSON("/addin/api/file", device, map[string]any{"matter_id": k.Open, "raw_base64": base64.StdEncoding.EncodeToString(raw)})
+		if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+			t.Fatalf("try %d: %d %s", i, resp.StatusCode, b)
+		}
+	}
+	if fs := k.filings(); len(fs) != 1 || fs[0].How != "addin" {
+		t.Fatalf("filings %+v", fs)
+	}
+	if n := len(k.coreNotes(k.Open)); n != 1 {
+		t.Fatalf("%d notes", n)
+	}
+	if n := len(k.coreFiles(k.Open)); n != 3 {
+		t.Fatalf("%d files", n)
+	}
 }
 
 // MOD-EML-41: the add-in suggests a walled matter only to a user on the wall.
 func TestMODEML41AddinWalledSuggestion(t *testing.T) {
-	t.Skip(needsDevice + "; suggestions call matchMail (CORE-26)")
+	k := newCore(t)
+	walled, _ := k.Matter("Estate of Quill", "quill@client.example", nil)
+	k.Wall(walled, k.Attorney)
+	body := map[string]any{"from": "quill@client.example", "to": []string{"ada@" + firmDomain}, "subject": "Question"}
+	_, onWall := k.device(coretest.Attorney)
+	if resp, b := k.addinJSON("/addin/api/suggest", onWall, body); resp.StatusCode != http.StatusOK || !strings.Contains(string(b), walled) {
+		t.Fatalf("on the wall: %d %s", resp.StatusCode, b)
+	}
+	_, offWall := k.device(coretest.Staff)
+	if resp, b := k.addinJSON("/addin/api/suggest", offWall, body); resp.StatusCode != http.StatusOK || strings.Contains(string(b), walled) || strings.Contains(string(b), "Quill") {
+		t.Fatalf("off the wall: %d %s", resp.StatusCode, b)
+	}
 }
 
 // MOD-EML-42 and 45: a signed system mail sends once, a replay returns the same id, and
 // the outbound row keeps no body.
 func TestMODEML42And45SystemMail(t *testing.T) {
-	t.Skip(needsSystem)
 	k := newCore(t)
 	a := k.connect(coretest.Admin, "filing", filingAddr)
 	k.page(coretest.Admin, http.MethodPost, "/api/accounts/"+a.ID+"/system-mail", map[string]any{})
@@ -503,10 +608,39 @@ func TestMODEML42And45SystemMail(t *testing.T) {
 	}
 }
 
-// MOD-EML-47: two syncs inside one summary interval make one summary of 3; a quiet
-// interval sends none.
+// MOD-EML-47: two syncs inside one summary interval that file 3 messages make one
+// summary listing 3, to the recipients in the module's settings through the default send
+// account; a quiet interval sends none.
 func TestMODEML47Summary(t *testing.T) {
-	t.Skip("needs CORE-06 and CORE-03: the filing account's password to read and send (CORE-06) and the summary settings and notification kinds (CORE-03)")
+	k := newCore(t)
+	k.mailServer()
+	k.Admin.Must(http.StatusOK, http.MethodPut, "/api/v1/modules/"+email.ID+"/settings",
+		map[string]string{"summary_recipients": "partner@" + firmDomain, "summary_interval_minutes": "60"})
+	a := k.connect(coretest.Admin, "filing", filingAddr)
+	if r := k.page(coretest.Admin, http.MethodPost, "/api/accounts/"+a.ID+"/default-send", map[string]any{}); r.Code != http.StatusOK {
+		t.Fatalf("default send: %d %s", r.Code, r.Body)
+	}
+	b := k.box(filingAddr)
+	b.Deliver("INBOX", inbound(clientAddr, filingAddr, "First", "x").Raw())
+	b.Deliver("INBOX", inbound(clientAddr, filingAddr, "Second", "x").Raw())
+	k.sync()
+	k.advance(20 * time.Minute)
+	b.Deliver("INBOX", inbound(clientAddr, filingAddr, "Third", "x").Raw())
+	k.sync()
+	if n := len(b.SentMessages()); n != 0 {
+		t.Fatalf("summary inside the interval: %d", n)
+	}
+	k.advance(45 * time.Minute)
+	k.sync()
+	sent := b.SentMessages()
+	if len(sent) != 1 || !strings.Contains(string(sent[0].Raw), "3 emails filed") || !strings.Contains(string(sent[0].Raw), "partner@"+firmDomain) {
+		t.Fatalf("summaries %d; filings %d; log %s", len(sent), len(k.filings()), k.logs)
+	}
+	k.advance(2 * time.Hour)
+	k.sync()
+	if n := len(b.SentMessages()); n != 1 {
+		t.Fatalf("a quiet interval sent %d", n)
+	}
 }
 
 func stringify(v any) string {

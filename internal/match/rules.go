@@ -6,6 +6,8 @@ package match
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"regexp"
 	"sort"
 	"strings"
@@ -90,9 +92,68 @@ type Decision struct {
 	Contacts map[string]string
 }
 
-// Picker asks the model which candidate a court notice belongs to. It answers a
-// candidate's matter id, any other id, or "" for none.
+// Picker runs the court_notice_pick AI task through the core with input (its system and
+// prompt) and answers the model's reply text, which ParsePick reads.
 type Picker func(ctx context.Context, input map[string]any) (string, error)
+
+// pickSystem is Unified's sol-matcher instruction, word for word.
+const pickSystem = "You file Missouri court e-filing notices for a small law firm. Pick the firm matter this notice " +
+	"belongs to, from the candidates only. The firm's client may be either party. Match on the case " +
+	"number, the parties, the kind of case and whether the matter is open. If no candidate clearly " +
+	`fits, answer none. Answer JSON only: {"matter": "<internal number from the list>" | "none", ` +
+	`"why": "<15 words max>"}`
+
+// PickInput is the court_notice_pick input: Unified's sol-matcher system and user
+// prompts over the notice and the surname candidates. The core sends system and prompt
+// to the model as they are.
+func PickInput(subject, text string, numbers []string, cands []coreapi.MatchMatter) map[string]any {
+	cn := "none in notice"
+	if len(numbers) > 0 {
+		cn = strings.Join(numbers, ", ")
+	}
+	var list []string
+	for i, m := range cands {
+		var cl []string
+		for _, c := range m.Clients {
+			cl = append(cl, strings.TrimSpace(c.GivenName+" "+c.FamilyName))
+		}
+		cases := m.CaseNumber
+		if cases == "" {
+			cases = "none recorded"
+		}
+		list = append(list, fmt.Sprintf("%d. %s | %s | client %s | case numbers: %s | %s | %s",
+			i+one, m.Number, m.Name, strings.Join(cl, ", "), cases, m.PracticeArea, m.Status))
+	}
+	prompt := "Notice subject: " + subject + "\nCase number: " + cn + "\n\nNotice text:\n" + cut(text, aiTextMax) +
+		"\n\nCandidate matters:\n" + strings.Join(list, "\n")
+	return map[string]any{"system": pickSystem, "prompt": prompt}
+}
+
+// ParsePick reads the model's reply: the candidate whose number it names, none for
+// "none" (or no matter), and ok false for a reply that is not the asked-for JSON. A
+// number outside the candidates comes back as other.
+func ParsePick(reply string, cands []coreapi.MatchMatter) (matterID string, none, other, ok bool) {
+	reply = strings.TrimSpace(reply)
+	if i, j := strings.IndexByte(reply, '{'), strings.LastIndexByte(reply, '}'); i >= zero && j > i {
+		reply = reply[i : j+one]
+	}
+	var out struct {
+		Matter string `json:"matter"`
+	}
+	if err := json.Unmarshal([]byte(reply), &out); err != nil {
+		return "", false, false, false
+	}
+	n := strings.TrimSpace(out.Matter)
+	if n == "" || strings.EqualFold(n, "none") {
+		return "", true, false, true
+	}
+	for _, m := range cands {
+		if m.Number == n {
+			return m.ID, false, false, true
+		}
+	}
+	return "", false, true, true
+}
 
 // ParsePatterns reads the semicolon-separated case_number_patterns setting. Invalid
 // patterns are skipped; an empty setting uses the default.
@@ -292,9 +353,12 @@ func Decide(ctx context.Context, in Input, cfg Config, ans coreapi.MatchAnswer, 
 	if t := PlusToken(in); t != "" {
 		var byNumber, byName []coreapi.MatchMatter
 		for _, m := range ans.Matters {
-			if (m.HasVia("matter_number") && strings.EqualFold(m.Number, t)) || (m.HasVia("case_number") && strings.EqualFold(m.CaseNumber, t)) {
+			// The core names one reason per matter, its strongest, so a matter whose
+			// client also sent the mail comes back as address: check the number and
+			// the surname here instead of the reason.
+			if strings.EqualFold(m.Number, t) || (m.CaseNumber != "" && strings.EqualFold(m.CaseNumber, t)) {
 				byNumber = append(byNumber, m)
-			} else if m.HasVia("client_name") && live(m.Status) && clientSurname(m, t) {
+			} else if live(m.Status) && clientSurname(m, t) {
 				byName = append(byName, m)
 			}
 		}
@@ -321,7 +385,7 @@ func Decide(ctx context.Context, in Input, cfg Config, ans coreapi.MatchAnswer, 
 	if len(in.ThreadMatters) > 0 {
 		var hits []coreapi.MatchMatter
 		for _, m := range ans.Matters {
-			if m.HasVia("known") && contains(in.ThreadMatters, m.ID) && live(m.Status) {
+			if contains(in.ThreadMatters, m.ID) && live(m.Status) {
 				hits = append(hits, m)
 			}
 		}
@@ -436,8 +500,9 @@ func court(ctx context.Context, in Input, cfg Config, ans coreapi.MatchAnswer, p
 
 	// Client first and last name in the caption, exactly one matter.
 	var byName, surname []coreapi.MatchMatter
+	tokens := NameTokens(in.Subject, in.Text)
 	for _, m := range ans.Matters {
-		if !m.HasVia("client_name") {
+		if !m.HasVia("client_name") && !clientSurnameIn(m, tokens) {
 			continue
 		}
 		surname = append(surname, m)
@@ -454,25 +519,25 @@ func court(ctx context.Context, in Input, cfg Config, ans coreapi.MatchAnswer, p
 
 	// The model picks among surname candidates, once per message.
 	if len(surname) > 0 && cfg.AIPick && !in.AIDeclined && pick != nil {
-		input := map[string]any{"subject": in.Subject, "text": cut(in.Text, aiTextMax), "case_numbers": numbers, "candidates": candidateInput(surname)}
-		id, err := pick(ctx, input)
+		sort.Slice(surname, func(i, j int) bool { return surname[i].ID < surname[j].ID })
+		reply, err := pick(ctx, PickInput(in.Subject, in.Text, numbers, surname))
 		if err != nil {
-			d := queue(AIFailed, c)
-			return d, nil
+			return queue(AIFailed, c), nil
 		}
-		if id == "" {
+		id, none, other, ok := ParsePick(reply, surname)
+		switch {
+		case !ok:
+			return queue(AIFailed, c), nil
+		case none:
 			d := queue(AINone, c)
 			d.AIAsked, d.AIDeclined = true, true
 			return d, nil
+		case other:
+			d := queue(AINotCandidate, c)
+			d.AIAsked = true
+			return d, nil
 		}
-		for _, m := range surname {
-			if m.ID == id {
-				d := file(id, HowCourtAI, "ai")
-				d.AIAsked = true
-				return d, nil
-			}
-		}
-		d := queue(AINotCandidate, c)
+		d := file(id, HowCourtAI, "ai")
 		d.AIAsked = true
 		return d, nil
 	}
@@ -494,19 +559,6 @@ func viaNumber(m coreapi.MatchMatter, numbers []string) string {
 		}
 	}
 	return "case_number_in_name"
-}
-
-func candidateInput(ms []coreapi.MatchMatter) []map[string]any {
-	sort.Slice(ms, func(i, j int) bool { return ms[i].ID < ms[j].ID })
-	var out []map[string]any
-	for _, m := range ms {
-		var cl []string
-		for _, c := range m.Clients {
-			cl = append(cl, strings.TrimSpace(c.GivenName+" "+c.FamilyName))
-		}
-		out = append(out, map[string]any{"matter_id": m.ID, "number": m.Number, "name": m.Name, "case_number": m.CaseNumber, "status": m.Status, "clients": cl})
-	}
-	return out
 }
 
 // InName reports cn written in a matter name on a boundary that excludes a following
@@ -550,6 +602,16 @@ func hasWord(text, w string) bool {
 func clientSurname(m coreapi.MatchMatter, token string) bool {
 	for _, c := range m.Clients {
 		if strings.EqualFold(c.FamilyName, token) {
+			return true
+		}
+	}
+	return false
+}
+
+// clientSurnameIn: a client's last name is one of the caption's name tokens.
+func clientSurnameIn(m coreapi.MatchMatter, tokens []string) bool {
+	for _, t := range tokens {
+		if clientSurname(m, t) {
 			return true
 		}
 	}

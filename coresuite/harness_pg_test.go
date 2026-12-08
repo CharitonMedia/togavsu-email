@@ -7,9 +7,8 @@
 // network service, and every name and address is synthetic.
 //
 // A criterion that needs a core change the pinned core lacks is written out and skipped
-// with the CORE item that unblocks it. Where the reason is an operation the module calls
-// (the secret store, mail matching, filing grants, device grants, file origin), the
-// skipped body runs the same steps the fake-core suite at the repository root proves.
+// with the reason; the module's own steps for it run on the fake core at the repository
+// root.
 package coresuite_test
 
 import (
@@ -64,6 +63,26 @@ type kcore struct {
 	files map[string][]byte
 	pub   ed25519.PublicKey
 	key   ed25519.PrivateKey
+	// serverSet is true once mailServer has set the IMAP and SMTP server settings.
+	serverSet bool
+	// ahead moves the module's clock (not the core's) forward, for its own intervals.
+	mu    sync.Mutex
+	ahead time.Duration
+}
+
+// now is the module's clock: the real time plus what advance added.
+func (k *kcore) now() time.Time {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return time.Now().Add(k.ahead)
+}
+
+// advance moves the module's clock forward by d. The core's clock stays real, so keep d
+// to the module's own intervals (sync, summary, re-match).
+func (k *kcore) advance(d time.Duration) {
+	k.mu.Lock()
+	k.ahead += d
+	k.mu.Unlock()
 }
 
 // newCore starts the composed core, installs the module's signed package as the admin
@@ -92,7 +111,7 @@ func install(t *testing.T) *kcore {
 	k := &kcore{Core: coretest.New(t), t: t, boxes: fake.NewSet(), logs: &syncBuffer{}}
 	k.Serve(email.ID, func(m coretest.Module) http.Handler {
 		k.m = email.New(email.Config{Core: m.CoreURL, Token: m.Token, WebhookSecret: m.WebhookSecret, DB: m.DB,
-			Log: slog.New(slog.NewTextHandler(k.logs, nil)), Factory: k.boxes.Factory(), TempDir: t.TempDir()})
+			Log: slog.New(slog.NewTextHandler(k.logs, nil)), Factory: k.boxes.Factory(), TempDir: t.TempDir(), Now: k.now})
 		return k.m.Handler()
 	})
 	k.files, _ = kittest.Installable(t)
@@ -220,9 +239,9 @@ func (k *kcore) signedPost(path string, body []byte, header http.Header) (*http.
 
 func (k *kcore) store() *store.Store { return k.m.Store }
 
-// account stores an account in the module's schema as the module does after a connect.
-// Its sealed credentials would live in the core's secret store (CORE-06), which the
-// pinned core lacks, so only tests that never open the mailbox use a stored account.
+// account stores an account in the module's schema as the module does after a connect,
+// with no password in the core's secret store, so only tests that never open the mailbox
+// use a stored account; the rest connect one (connect).
 func (k *kcore) account(role, address string, owner *coretest.User, mod func(*store.Account)) store.Account {
 	k.t.Helper()
 	a := store.Account{Provider: "imap", Role: role, Address: address, CreatedBy: k.Admin.ID, Login: address,
@@ -330,7 +349,7 @@ func (k *kcore) count(q string, args ...any) int {
 	return n
 }
 
-// --- skipped criteria's steps (they run once the CORE items land) ---
+// --- connected mailboxes ---
 
 type account struct {
 	ID      string `json:"id"`
@@ -341,10 +360,11 @@ type account struct {
 	password string // the synthetic password connect sent
 }
 
-// connect connects a fake IMAP account through the accounts API as who; the password
-// goes to the core's secret store (CORE-06).
+// connect connects a fake IMAP account through the accounts API as who, after the
+// admin sets the firm's mail server; the password goes to the core's secret store.
 func (k *kcore) connect(who, role, address string) account {
 	k.t.Helper()
+	k.mailServer()
 	body := map[string]any{"role": role, "address": address, "provider": "imap", "imap_host": testmail.Loopback, "imap_port": 993,
 		"imap_security": "tls", "smtp_host": testmail.Loopback, "smtp_port": 587, "smtp_security": "starttls", "login": address,
 		"password": "pw-" + randomHex(8)}
@@ -359,6 +379,19 @@ func (k *kcore) connect(who, role, address string) account {
 	decode(k.t, r.Body, &a)
 	a.password = body["password"].(string)
 	return a
+}
+
+// mailServer sets the firm's IMAP and SMTP server settings to the loopback host the
+// fake mailboxes stand for, as the admin does on the module's settings form before any
+// IMAP account connects.
+func (k *kcore) mailServer() {
+	k.t.Helper()
+	if k.serverSet {
+		return
+	}
+	k.Admin.Must(http.StatusOK, http.MethodPut, "/api/v1/modules/"+email.ID+"/settings",
+		map[string]string{"imap_host": testmail.Loopback, "smtp_host": testmail.Loopback})
+	k.serverSet = true
 }
 
 func (k *kcore) box(address string) *fake.Mailbox { return k.boxes.Box(address) }

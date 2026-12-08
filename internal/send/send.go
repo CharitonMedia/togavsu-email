@@ -392,11 +392,12 @@ func PartsOf(pm *mailparse.Message) []store.Part {
 
 // SystemMail is the core's CC-1 body.
 type SystemMail struct {
-	ID          string `json:"id"`
-	Kind        string `json:"kind"`
-	To          string `json:"to"`
-	Subject     string `json:"subject"`
-	Text        string `json:"text"`
+	ID   string `json:"id"`
+	Kind string `json:"kind"`
+	// To is a list, as the core's system mail router posts it (CC-1).
+	To          []string `json:"to"`
+	Subject     string   `json:"subject"`
+	Text        string   `json:"text"`
 	Attachments []struct {
 		Name        string `json:"name"`
 		ContentType string `json:"content_type"`
@@ -411,7 +412,7 @@ func (s *Sender) System(ctx context.Context, sm SystemMail) (Result, error) {
 	if strings.TrimSpace(sm.ID) == "" {
 		return Result{}, &Invalid{"id", "required"}
 	}
-	to := Addresses([]string{sm.To})
+	to := Addresses(sm.To)
 	if err := validList("to", to, true); err != nil {
 		return Result{}, err
 	}
