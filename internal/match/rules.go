@@ -292,9 +292,12 @@ func Decide(ctx context.Context, in Input, cfg Config, ans coreapi.MatchAnswer, 
 	if t := PlusToken(in); t != "" {
 		var byNumber, byName []coreapi.MatchMatter
 		for _, m := range ans.Matters {
-			if (m.HasVia("matter_number") && strings.EqualFold(m.Number, t)) || (m.HasVia("case_number") && strings.EqualFold(m.CaseNumber, t)) {
+			// The core names one reason per matter, its strongest, so a matter whose
+			// client also sent the mail comes back as address: check the number and
+			// the surname here instead of the reason.
+			if strings.EqualFold(m.Number, t) || (m.CaseNumber != "" && strings.EqualFold(m.CaseNumber, t)) {
 				byNumber = append(byNumber, m)
-			} else if m.HasVia("client_name") && live(m.Status) && clientSurname(m, t) {
+			} else if live(m.Status) && clientSurname(m, t) {
 				byName = append(byName, m)
 			}
 		}
@@ -321,7 +324,7 @@ func Decide(ctx context.Context, in Input, cfg Config, ans coreapi.MatchAnswer, 
 	if len(in.ThreadMatters) > 0 {
 		var hits []coreapi.MatchMatter
 		for _, m := range ans.Matters {
-			if m.HasVia("known") && contains(in.ThreadMatters, m.ID) && live(m.Status) {
+			if contains(in.ThreadMatters, m.ID) && live(m.Status) {
 				hits = append(hits, m)
 			}
 		}
@@ -436,8 +439,9 @@ func court(ctx context.Context, in Input, cfg Config, ans coreapi.MatchAnswer, p
 
 	// Client first and last name in the caption, exactly one matter.
 	var byName, surname []coreapi.MatchMatter
+	tokens := NameTokens(in.Subject, in.Text)
 	for _, m := range ans.Matters {
-		if !m.HasVia("client_name") {
+		if !m.HasVia("client_name") && !clientSurnameIn(m, tokens) {
 			continue
 		}
 		surname = append(surname, m)
@@ -550,6 +554,16 @@ func hasWord(text, w string) bool {
 func clientSurname(m coreapi.MatchMatter, token string) bool {
 	for _, c := range m.Clients {
 		if strings.EqualFold(c.FamilyName, token) {
+			return true
+		}
+	}
+	return false
+}
+
+// clientSurnameIn: a client's last name is one of the caption's name tokens.
+func clientSurnameIn(m coreapi.MatchMatter, tokens []string) bool {
+	for _, t := range tokens {
+		if clientSurname(m, t) {
 			return true
 		}
 	}

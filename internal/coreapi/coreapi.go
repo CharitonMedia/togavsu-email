@@ -258,21 +258,23 @@ type MatchRequest struct {
 	KnownMatterIDs []string `json:"known_matter_ids"`
 }
 
-// MatchContact is a contact holding one of the addresses.
+// MatchContact is a contact holding one of the addresses (MailMatchContact).
 type MatchContact struct {
-	ContactID  string `json:"contact_id"`
+	ContactID  string `json:"id"`
 	GivenName  string `json:"given_name"`
 	FamilyName string `json:"family_name"`
 }
 
-// MatchClient is a matter's client contact.
+// MatchClient is a matter's client party's names (MailMatchClient).
 type MatchClient struct {
-	ContactID  string `json:"contact_id"`
 	GivenName  string `json:"given_name"`
 	FamilyName string `json:"family_name"`
 }
 
-// MatchMatter is one candidate matter.
+// MatchMatter is one candidate matter (MailMatchMatter). Via is the one strongest reason
+// the core found it, in the core's order: known, address, matter_number, case_number,
+// case_number_in_name, client_name. A matter that matched several ways carries only the
+// first, so the rules check numbers and names themselves rather than trusting Via alone.
 type MatchMatter struct {
 	ID           string        `json:"id"`
 	Number       string        `json:"number"`
@@ -281,16 +283,14 @@ type MatchMatter struct {
 	CaseNumber   string        `json:"case_number"`
 	PracticeArea string        `json:"practice_area"`
 	Clients      []MatchClient `json:"clients"`
-	Via          []string      `json:"via"`
+	Via          string        `json:"via"`
 }
 
-// HasVia reports whether the matter came back for reason v.
+// HasVia reports whether the matter's reason is one of v.
 func (m MatchMatter) HasVia(v ...string) bool {
-	for _, have := range m.Via {
-		for _, want := range v {
-			if have == want {
-				return true
-			}
+	for _, want := range v {
+		if m.Via == want {
+			return true
 		}
 	}
 	return false

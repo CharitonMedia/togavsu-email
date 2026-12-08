@@ -161,9 +161,17 @@ func TestMODEML11FilesByAddress(t *testing.T) {
 func TestMODEML12Ambiguous(t *testing.T) {
 	k := newCore(t)
 	k.connect(coretest.Admin, "filing", filingAddr)
-	k.Matter("Estate of Harlow II", clientAddr, nil)
+	// The client of the open matter is also the client of a second open matter.
+	second, _ := k.Matter("Estate of Harlow II", "", nil)
+	k.Admin.Must(http.StatusCreated, http.MethodPost, "/api/v1/matter-parties", map[string]any{"matter_id": second, "contact_id": k.ClientContact, "role": "client"})
 	k.matched(filingAddr, inbound(clientAddr, filingAddr, "Question", "x"))
 	if st := k.statuses(); st["unfiled:multiple_open_matters"] != 1 {
+		t.Fatalf("statuses %v", st)
+	}
+	// A second contact holds the same address.
+	k.Matter("Estate of Pell", clientAddr, nil)
+	k.matched(filingAddr, inbound(clientAddr, filingAddr, "Another question", "x"))
+	if st := k.statuses(); st["unfiled:multiple_contacts"] != 1 {
 		t.Fatalf("statuses %v", st)
 	}
 }
@@ -205,7 +213,8 @@ func TestMODEML15PartyMismatch(t *testing.T) {
 func TestMODEML16ClosedMatters(t *testing.T) {
 	k := newCore(t)
 	k.connect(coretest.Admin, "court", courtAddr)
-	closed, _ := k.Matter("Estate of Brandt", "brandt@client.example", map[string]any{"case_number": "26AB-CV00888", "status": "closed"})
+	closed, _ := k.Matter("Estate of Brandt", "brandt@client.example", map[string]any{"case_number": "26AB-CV00888"})
+	k.Admin.Must(http.StatusOK, http.MethodPost, "/api/v1/matters/"+closed+"/close", map[string]any{"reason": "Synthetic close."})
 	k.matched(courtAddr, inbound("noticing@court.example", courtAddr, "Notice 26AB-CV00888 Brandt", "x"))
 	if fs := k.filings(); len(fs) != 1 || fs[0].MatterID != closed {
 		t.Fatalf("court filings %+v", fs)
