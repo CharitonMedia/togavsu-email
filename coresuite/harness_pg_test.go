@@ -64,6 +64,8 @@ type kcore struct {
 	files map[string][]byte
 	pub   ed25519.PublicKey
 	key   ed25519.PrivateKey
+	// serverSet is true once mailServer has set the IMAP and SMTP server settings.
+	serverSet bool
 }
 
 // newCore starts the composed core, installs the module's signed package as the admin
@@ -345,6 +347,7 @@ type account struct {
 // goes to the core's secret store (CORE-06).
 func (k *kcore) connect(who, role, address string) account {
 	k.t.Helper()
+	k.mailServer()
 	body := map[string]any{"role": role, "address": address, "provider": "imap", "imap_host": testmail.Loopback, "imap_port": 993,
 		"imap_security": "tls", "smtp_host": testmail.Loopback, "smtp_port": 587, "smtp_security": "starttls", "login": address,
 		"password": "pw-" + randomHex(8)}
@@ -359,6 +362,19 @@ func (k *kcore) connect(who, role, address string) account {
 	decode(k.t, r.Body, &a)
 	a.password = body["password"].(string)
 	return a
+}
+
+// mailServer sets the firm's IMAP and SMTP server settings to the loopback host the
+// fake mailboxes stand for, as the admin does on the module's settings form before any
+// IMAP account connects.
+func (k *kcore) mailServer() {
+	k.t.Helper()
+	if k.serverSet {
+		return
+	}
+	k.Admin.Must(http.StatusOK, http.MethodPut, "/api/v1/modules/"+email.ID+"/settings",
+		map[string]string{"imap_host": testmail.Loopback, "smtp_host": testmail.Loopback})
+	k.serverSet = true
 }
 
 func (k *kcore) box(address string) *fake.Mailbox { return k.boxes.Box(address) }

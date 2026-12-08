@@ -535,10 +535,11 @@ func (c *Client) CreateNote(ctx context.Context, a Auth, key, matterID, title, b
 	return n, err
 }
 
-// Notify sends one notification to one user (CORE-03), as a service call.
+// Notify sends one notification to one user (CORE-03), as a service call. kind is the
+// manifest's short kind; the core takes a module's kinds only as {module_id}.{kind}.
 func (c *Client) Notify(ctx context.Context, key, userID, kind, title, link string) error {
 	return c.Call(ctx, http.MethodPost, "/api/v1/notifications", Service, key,
-		map[string]string{"user_id": userID, "kind": kind, "title": title, "link": link}, nil)
+		map[string]string{"user_id": userID, "kind": Module + "." + kind, "title": title, "link": link}, nil)
 }
 
 // AICall runs one of the module's AI tasks. With a match token it runs as the

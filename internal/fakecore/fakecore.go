@@ -1111,13 +1111,15 @@ func (c *Core) notify(w http.ResponseWriter, r *http.Request, _ actor) {
 		problem(w, http.StatusBadRequest, "validation_failed", err.Error())
 		return
 	}
-	emailed, ok := notificationDefaults[req.Kind]
+	// The core takes a module's kinds only as {module_id}.{kind} (CORE-03).
+	emailed, ok := notificationDefaults[strings.TrimPrefix(req.Kind, Module+".")]
+	ok = ok && strings.HasPrefix(req.Kind, Module+".")
 	u := c.Users[req.UserID]
 	if !ok || u == nil || !u.Active || req.Title == "" || !strings.HasPrefix(req.Link, "/modules/"+Module+"/") {
 		problem(w, http.StatusBadRequest, "validation_failed", "kind, user, title or link")
 		return
 	}
-	c.Notices = append(c.Notices, Notification{UserID: req.UserID, Kind: Module + "." + req.Kind, Title: req.Title, Link: req.Link, Emailed: emailed})
+	c.Notices = append(c.Notices, Notification{UserID: req.UserID, Kind: req.Kind, Title: req.Title, Link: req.Link, Emailed: emailed})
 	writeJSON(w, http.StatusCreated, map[string]any{"created": one, "notification_ids": []string{ids.Now()}})
 }
 
