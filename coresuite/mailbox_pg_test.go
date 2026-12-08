@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/CharitonMedia/togavsu/pkg/modulekit/coretest"
 
@@ -19,21 +20,12 @@ import (
 	"github.com/CharitonMedia/togavsu-email/internal/testmail"
 )
 
-// The criteria below need core items the pinned core lacks. Each is written against the
-// real core and skipped first with the item that unblocks it; when the item lands, the
-// skip comes out and the body runs as is. Connecting a mailbox stores its password with
-// putModuleSecret and every sync opens it with getModuleSecret, so everything that
-// reads a mailbox needs CORE-06; everything that files also needs matchMail (CORE-26),
-// a filing grant (CORE-27), publishFile with origin (CORE-16) and the core writing notes
-// to core.notes (notesGap).
-
-const (
-	needsSecrets = "needs CORE-06: connecting a mailbox stores its password with putModuleSecret, and each sync reads it back with getModuleSecret"
-	needsMatch   = "needs CORE-06, CORE-26 and CORE-27: the mailbox password (CORE-06), matchMail (CORE-26) and a filing grant for each automatic filing (CORE-27)"
-	needsFile    = "needs CORE-06, CORE-27 and CORE-16: the mailbox password (CORE-06), a filing grant (CORE-27) and publishFile with origin (CORE-16)"
-	needsDevice  = "needs CORE-28: the core minting, exchanging and revoking add-in device grants"
-	needsSystem  = "needs CORE-05 and CORE-06: the mail:system scope and container.system_mail (CORE-05), and the system mail account's password (CORE-06)"
-)
+// The criteria below read real mailboxes (the fake mailbox set behind each connected
+// account): each account's password goes through the core's secret store (CORE-06),
+// matching through matchMail (CORE-26), each automatic filing through a filing grant
+// (CORE-27) and publishFile with origin (CORE-16), add-in calls through device grants
+// (CORE-28), notices through createNotification (CORE-03), and system mail through the
+// core's router (CORE-05).
 
 // MOD-EML-01: the password goes only to the core's secret store.
 func TestMODEML01PasswordOnlyInSecretStore(t *testing.T) {
@@ -616,9 +608,39 @@ func TestMODEML42And45SystemMail(t *testing.T) {
 	}
 }
 
-// MOD-EML-47: two syncs inside one summary interval make one summary of 3; a quiet
-// interval sends none.
+// MOD-EML-47: two syncs inside one summary interval that file 3 messages make one
+// summary listing 3, to the recipients in the module's settings through the default send
+// account; a quiet interval sends none.
 func TestMODEML47Summary(t *testing.T) {
+	k := newCore(t)
+	k.mailServer()
+	k.Admin.Must(http.StatusOK, http.MethodPut, "/api/v1/modules/"+email.ID+"/settings",
+		map[string]string{"summary_recipients": "partner@" + firmDomain, "summary_interval_minutes": "60"})
+	a := k.connect(coretest.Admin, "filing", filingAddr)
+	if r := k.page(coretest.Admin, http.MethodPost, "/api/accounts/"+a.ID+"/default-send", map[string]any{}); r.Code != http.StatusOK {
+		t.Fatalf("default send: %d %s", r.Code, r.Body)
+	}
+	b := k.box(filingAddr)
+	b.Deliver("INBOX", inbound(clientAddr, filingAddr, "First", "x").Raw())
+	b.Deliver("INBOX", inbound(clientAddr, filingAddr, "Second", "x").Raw())
+	k.sync()
+	k.advance(20 * time.Minute)
+	b.Deliver("INBOX", inbound(clientAddr, filingAddr, "Third", "x").Raw())
+	k.sync()
+	if n := len(b.SentMessages()); n != 0 {
+		t.Fatalf("summary inside the interval: %d", n)
+	}
+	k.advance(45 * time.Minute)
+	k.sync()
+	sent := b.SentMessages()
+	if len(sent) != 1 || !strings.Contains(string(sent[0].Raw), "3 emails filed") || !strings.Contains(string(sent[0].Raw), "partner@"+firmDomain) {
+		t.Fatalf("summaries %d; filings %d; log %s", len(sent), len(k.filings()), k.logs)
+	}
+	k.advance(2 * time.Hour)
+	k.sync()
+	if n := len(b.SentMessages()); n != 1 {
+		t.Fatalf("a quiet interval sent %d", n)
+	}
 }
 
 func stringify(v any) string {
