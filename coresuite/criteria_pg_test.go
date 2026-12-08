@@ -201,7 +201,27 @@ func TestMODEML29Dismiss(t *testing.T) {
 	if got, _ := k.store().Message(context.Background(), m.ID); got.Status != "unfiled" {
 		t.Fatalf("status %s", got.Status)
 	}
-	t.Skip("needs CORE-06: dismissing a court row with a reason marks it read in the mailbox, opened with its password from the core's secret store")
+	// A court row read from a connected mailbox, dismissed with a reason: marked read at
+	// the provider, never deleted.
+	court := k.connect(coretest.Admin, "court", "notices@"+firmDomain)
+	k.box(court.Address).Deliver("INBOX", inbound("noticing@court.example", court.Address, "Notice of hearing", "No case here").Raw())
+	k.sync()
+	var id string
+	for _, row := range list(t, k.page(coretest.Staff, http.MethodGet, "/api/queue", nil).Body) {
+		if row["subject"] == "Notice of hearing" {
+			id = str(t, row, "id")
+		}
+	}
+	if id == "" {
+		t.Fatalf("no queued court row: %v", k.statuses())
+	}
+	if r := k.page(coretest.Staff, http.MethodPost, "/api/queue/"+id+"/dismiss", map[string]any{"reason": "Not ours"}); r.Code != http.StatusOK {
+		t.Fatalf("dismiss: %d %s", r.Code, r.Body)
+	}
+	box := k.box(court.Address)
+	if len(box.Deleted) != 0 || len(box.ReadChanges) != 1 || !strings.HasSuffix(box.ReadChanges[0], "=true") {
+		t.Fatalf("deleted %v, read changes %v", box.Deleted, box.ReadChanges)
+	}
 }
 
 // MOD-EML-31: staff can't see, preview or file another user's personal unfiled row.
@@ -268,7 +288,20 @@ func TestMODEML33EventRematch(t *testing.T) {
 	if k.DeliverEvents() != 0 {
 		t.Fatal("the event was delivered twice")
 	}
-	t.Skip("needs CORE-26: re-matching the waiting court notice calls matchMail, and filing it takes a CORE-27 filing grant")
+	// A court notice waiting for its matter files once the matter carries its number,
+	// on the matter.updated event, within one re-match pass.
+	court := k.connect(coretest.Admin, "court", "notices@"+firmDomain)
+	k.box(court.Address).Deliver("INBOX", inbound("noticing@court.example", court.Address, "Notice 26AB-CV00456 Harlow", "Hearing set.").Raw())
+	k.sync()
+	if st := k.statuses(); st["unfiled"] != 1 {
+		t.Fatalf("statuses before %v", st)
+	}
+	k.Admin.Must(http.StatusOK, http.MethodPatch, "/api/v1/matters/"+k.Open, map[string]any{"case_number": "26AB-CV00456"})
+	k.DeliverEvents()
+	k.sync() // the loop's next pass, which the event marked for a re-match
+	if fs := k.filings(); len(fs) != 1 || fs[0].MatterID != k.Open || fs[0].How != "auto_court" {
+		t.Fatalf("filings after the event %+v; statuses %v; log %s", fs, k.statuses(), k.logs)
+	}
 }
 
 // MOD-EML-34: quick email to an invalid address is 400 and sends nothing.
@@ -299,7 +332,7 @@ func TestMODEML36WalledMatter(t *testing.T) {
 }
 
 func systemBody(id string) []byte {
-	b, _ := json.Marshal(map[string]any{"id": id, "kind": "password_reset", "to": "sam@firm.example",
+	b, _ := json.Marshal(map[string]any{"id": id, "kind": "password_reset", "to": []string{"sam@firm.example"},
 		"subject": "Reset your password", "text": "Use the link to reset your password."})
 	return b
 }
@@ -331,7 +364,21 @@ func TestMODEML44NotConfigured(t *testing.T) {
 	if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(b), "not_configured") {
 		t.Fatalf("%d %s", resp.StatusCode, b)
 	}
-	t.Skip("needs CORE-05: the core routing system mail to the module and falling back to SMTP on not_configured")
+	// With routing on and an account marked for system mail, the core's own system mail
+	// (its mail test) goes out through that account.
+	k.Admin.Must(http.StatusOK, http.MethodPatch, "/api/v1/settings/mail.route_through_email_module", map[string]any{"value": true})
+	a := k.connect(coretest.Admin, "filing", filingAddr)
+	if r := k.page(coretest.Admin, http.MethodPost, "/api/accounts/"+a.ID+"/system-mail", map[string]any{}); r.Code != http.StatusOK {
+		t.Fatalf("mark system mail: %d %s", r.Code, r.Body)
+	}
+	k.Admin.Must(http.StatusAccepted, http.MethodPost, "/api/v1/mail/test", map[string]any{"to": "sam@" + firmDomain})
+	sent := k.box(filingAddr).SentMessages()
+	if len(sent) != 1 || !strings.Contains(string(sent[0].Raw), "Togavsu system mail test") {
+		t.Fatalf("sent %d", len(sent))
+	}
+	if n := k.count(`SELECT count(*) FROM outbound WHERE kind = 'system' AND status = 'sent' AND body_text = ''`); n != 1 {
+		t.Fatalf("%d sent system rows without a body", n)
+	}
 }
 
 // MOD-EML-46: an email search as staff returns no row filed to a matter walled off from

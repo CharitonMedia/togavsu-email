@@ -213,7 +213,7 @@ func TestMODEML41AddinWalledSuggestion(t *testing.T) {
 }
 
 func systemBody(id string) []byte {
-	b, _ := json.Marshal(map[string]any{"id": id, "kind": "password_reset", "to": "robin@firm.example.test",
+	b, _ := json.Marshal(map[string]any{"id": id, "kind": "password_reset", "to": []string{"robin@firm.example.test"},
 		"subject": "Reset your password", "text": "Use the link to reset your password."})
 	return b
 }
