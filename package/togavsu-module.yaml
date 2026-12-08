@@ -1,4 +1,5 @@
-# Email: reads, sends and files the firm's mail (togavsu-initial-modules-prd.md section 7).
+# Email for Togavsu: files client mail and court notices from the firm's mailboxes to
+# matters. Staff send from a matter too.
 id: email
 name: Email
 version: "1.0.0"
@@ -15,7 +16,7 @@ container:
 device_connect: /outlook-addin/connected
 permissions:
   - scope: matters:read
-    reason: Match mail to matters, list matters in the pickers and show a matter's mail.
+    reason: Match mail to matters and show each matter's mail.
   - scope: contacts:read
     reason: Find the contact behind an address and offer recipients from a matter's parties.
   - scope: notes:write
@@ -29,7 +30,7 @@ permissions:
   - scope: notifications:write
     reason: Tell the right people about unfiled mail and failing accounts.
   - scope: module_secrets:write
-    reason: Keep mailbox passwords and sign-in tokens sealed by the core.
+    reason: Keep mailbox passwords and sign-in tokens encrypted by the core.
   - scope: ai:use
     required: false
     reason: Pick the matter for a court notice the rules can't place. Declined, those notices go to the queue.
@@ -174,7 +175,7 @@ settings:
     secret: true
     default: ""
   - key: microsoft_tenant
-    label: Microsoft tenant (organizations, common, consumers or a tenant id)
+    label: Microsoft tenant (organizations, common, consumers, or a tenant id)
     type: string
     default: organizations
   - key: firm_domains
@@ -222,13 +223,13 @@ network:
     reason: Sign in to Gmail accounts and renew their access.
     required: false
   - host: gmail.googleapis.com
-    reason: Read, send and file mail in connected Gmail accounts.
+    reason: Read and send mail in connected Gmail accounts, and change or delete messages there.
     required: false
   - host: login.microsoftonline.com
     reason: Sign in to Microsoft 365 and Outlook.com accounts and renew their access.
     required: false
   - host: graph.microsoft.com
-    reason: Read, send and file mail in connected Microsoft 365 and Outlook.com accounts.
+    reason: Read and send mail in connected Microsoft 365 and Outlook.com accounts, and change or delete messages there.
     required: false
   - host_setting: imap_host
     port: 993
@@ -259,21 +260,21 @@ help:
       covers: [email.inbox, email.unfiled, /modules/email/tabs/inbox, /modules/email/tabs/matter]
       body: |
         The Email module connects the mail your firm already uses (Gmail, Microsoft 365,
-        Outlook.com or any IMAP/SMTP server), reads it, sends it and files it to matters.
+        Outlook.com, or any IMAP/SMTP server) and files it to matters.
 
         - **Mail** (sidebar, Communications > Mail) shows your own Inbox and Sent folders.
-          Open a message to reply, reply all, forward, file it to a matter or mark it read.
+          Open a message to reply, reply all, forward, file it to a matter, or mark it read.
         - **Unfiled email** (sidebar, Communications > Unfiled email) lists the mail the
           module could not place on its own. The count beside it is what is waiting for you.
         - The **Inbox** widget on the home screen shows your unread count, your ten newest
-          messages and how many unfiled items you can act on. Click its title to open Mail.
+          messages, and how many unfiled items you can act on. Click its title to open Mail.
         - The **Unfiled email** widget shows the eight oldest unfiled items with their age
           and the best suggestion. Click a row to file it.
         - On a matter, the **Mail** tab lists every message filed to the matter, grouped by
           thread, and the **Recent mail** panel shows the five newest.
 
-        Each filed message becomes a file on the matter (an HTML copy with its links kept),
-        each attachment becomes its own file linked to it, and one note records the filing.
+        A filed message lands on the matter as an HTML copy with its links kept. Its
+        attachments become their own files, linked to it, and one note records the filing.
         Doc Tender then names and folders those files like any other arriving file.
     - id: accounts
       title: Connecting mail accounts
@@ -283,24 +284,24 @@ help:
         Open **Communications > Mail**, then the **Mail accounts** tab.
 
         - **Connect Gmail** or **Connect Microsoft** opens the provider's sign-in page in its
-          own window. Sign in and allow access; the window closes and the account shows as
-          Connected. The admin enters the firm's Google and Microsoft app keys first, on
-          **Admin > Modules and marketplace > Email > Settings**.
+          own window. Sign in and allow access. The window closes and the account shows as
+          Connected. The admin enters the firm's Google and Microsoft app keys first, under
+          **Administrative > Modules and marketplace**, on the Email card's **Settings**.
         - **Connect IMAP/SMTP** uses the firm's own mail server. The admin enters it first in
-          the **IMAP server** and **SMTP server** settings on **Admin > Modules and
-          marketplace > Email > Settings** (a name or address such as mail.firm.com or
+          the **IMAP server** and **SMTP server** settings on the Email card under
+          **Administrative > Modules and marketplace** (a name or address such as mail.firm.com or
           192.168.1.10, optionally with its port). Each account then takes its port,
-          security (TLS or STARTTLS), login and password; an account can't point at another
-          server. The password goes straight to the core's sealed store.
+          security (TLS or STARTTLS), login, and password; an account can't point at another
+          server. Togavsu keeps the password encrypted, outside the module.
 
-        Account roles:
+        Account roles, with what each does after a clean filing by default:
 
         - **Personal**: one person's mailbox. Anyone on staff can connect their own; the
           admin can connect one for someone else. Filed mail gets a Filed label and stays.
         - **Filing**: the firm's client mailbox (for example clients@). Mail is deleted from
           the mailbox after a clean filing. Plus addressing (filing+2026-0042@) is on.
         - **Court**: the e-filing notice mailbox. Filed notices are marked read and moved to
-          a Filed folder, never deleted, and the account never sends.
+          a Filed folder, the only choice a court account has. Sending starts off.
 
         The admin sees every account's status and can pause or remove any account. Personal
         mail is shown only to the person who owns the account.
@@ -310,17 +311,17 @@ help:
       covers: [email.unfiled, /modules/email/tabs/unfiled]
       body: |
         Open **Communications > Unfiled email**. Each row shows the account, sender,
-        subject, when it arrived, the attachment count, why it was not filed and the best
+        subject, when it arrived, the attachment count, why it was not filed, and the best
         suggestion.
 
         - **File** opens a preview beside a matter picker. Suggested matters come first;
-          search by matter name, number or client name. Attorneys and admins can tick
+          search by matter name, number, or client name. Attorneys and admins can tick
           **Attorney only**.
         - **Defer** moves the message to a Review-Later folder in the mailbox. Deferred rows
           show under the **Deferred** filter, where **Restore** brings them back.
         - **Defer all** defers every row in view after you confirm the count.
-        - **Dismiss** needs a reason. On a filing account it deletes the message; on a court
-          account it marks it read; on a personal account it leaves it alone.
+        - **Dismiss** needs a reason. It deletes the message from a filing account and marks
+          it read on a court account. A personal account's copy stays as it was.
         - **Retry** reads an error row again.
     - id: filing-rules
       title: How mail is matched to matters
@@ -331,8 +332,8 @@ help:
         1. **Already filed**: a message with the same Message-ID already on a matter is
            marked a duplicate and filed nowhere else.
         2. **Plus address** (filing accounts): mail to filing+2026-0042@ files to the matter
-           with that number or case number, or to the one open matter of a client with that
-           last name.
+           with that number or case number, or to the one open or on-hold matter of a client
+           with that last name.
         3. **Thread**: a reply to a message already filed goes to that message's matter
            while the matter is open or on hold.
         4. **Court notices** (court accounts): the full case number in the notice, checked
@@ -354,7 +355,7 @@ help:
         Use **New email** in the header's Quick create menu, or **Email the client** on a
         matter, which fills in the matter and the primary client's address.
 
-        Enter To, and optionally Cc and Bcc, a subject and the message. Pick a matter to
+        Enter To, and optionally Cc and Bcc, a subject, and the message. Pick a matter to
         file the sent copy there, and attach files from that matter (20 MB in all). The
         message is sent from your own account, or the firm's default sending account.
         A message with no valid To address or no text is not sent.
@@ -373,8 +374,8 @@ help:
       title: Sending system mail through the firm's mail
       keywords: [system mail, smtp, routing]
       body: |
-        Togavsu's own mail (password resets, notices, invoices) normally goes by the SMTP
+        Togavsu's own mail (password resets, notices, and invoices) normally goes by the SMTP
         settings on the admin page. To send it through a connected account instead, mark
-        one account **System mail** on the Mail accounts tab, then turn on **Route system
-        mail through the email module** on **Admin > Mail**. If that account stops working,
-        the core sends by SMTP again.
+        one account **System mail** on the Mail accounts tab, then turn on **Send Through
+        Email Module** on **Administrative > Notifications and mail**. If that account loses
+        its connection, Togavsu sends by SMTP again, as long as the SMTP settings are filled in.
