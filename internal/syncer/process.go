@@ -80,14 +80,15 @@ func (p *Processor) Process(ctx context.Context, m store.Message, a store.Accoun
 		return Outcome{}, err
 	}
 	pick := func(ctx context.Context, input map[string]any) (string, error) {
+		// The core answers the model's reply as output.text.
 		var out struct {
-			MatterID string `json:"matter_id"`
+			Text string `json:"text"`
 		}
 		err := p.Core.AICall(ctx, coreapi.Task(ans.MatchToken), "court_notice_pick", input, &out)
 		if p.AIDenied != nil {
 			p.AIDenied(coreapi.IsScopeDenied(err))
 		}
-		return out.MatterID, err
+		return out.Text, err
 	}
 	d, err := match.Decide(ctx, in, cfg, ans, pick)
 	if err != nil {

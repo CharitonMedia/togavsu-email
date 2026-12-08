@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/CharitonMedia/togavsu-email/internal/coreapi"
@@ -15,11 +16,16 @@ import (
 var firm = []string{"firm.example.test"}
 
 func pat() coreapi.MatchClient {
-	return coreapi.MatchClient{ContactID: "c-pat", GivenName: "Pat", FamilyName: "Doe"}
+	return coreapi.MatchClient{GivenName: "Pat", FamilyName: "Doe"}
 }
 
+// matter is a matchMail answer row; via is the one reason the core reports (its strongest).
 func matter(id, number, status, cn string, via ...string) coreapi.MatchMatter {
-	return coreapi.MatchMatter{ID: id, Number: number, Name: "Doe v. Roe", Status: status, CaseNumber: cn, Clients: []coreapi.MatchClient{pat()}, Via: via}
+	m := coreapi.MatchMatter{ID: id, Number: number, Name: "Doe v. Roe", Status: status, CaseNumber: cn, Clients: []coreapi.MatchClient{pat()}}
+	if len(via) > 0 {
+		m.Via = via[0]
+	}
+	return m
 }
 
 func contacts(addr string, ids ...string) map[string][]coreapi.MatchContact {
@@ -194,7 +200,7 @@ func TestCourtRules(t *testing.T) {
 	in := notice("Case 26AB-CV00123-01 Pat Doe v. Roe. An order was entered.")
 	ans := coreapi.MatchAnswer{Matters: []coreapi.MatchMatter{
 		matter("m1", "2026-0042", "open", "26AB-CV00123"),
-		{ID: "m2", Number: "2026-0050", Name: "Doe 26AB-CV00123", Status: "open", Clients: []coreapi.MatchClient{pat()}, Via: []string{"case_number_in_name"}},
+		{ID: "m2", Number: "2026-0050", Name: "Doe 26AB-CV00123", Status: "open", Clients: []coreapi.MatchClient{pat()}, Via: "case_number_in_name"},
 	}}
 	d, _ := Decide(ctx, in, Config{Patterns: defaultPatterns(t)}, ans, nil)
 	if d.Outcome == File && d.How != HowCourtName {
@@ -217,7 +223,7 @@ func TestCourtRules(t *testing.T) {
 		t.Fatalf("court: %+v", d)
 	}
 	// The number written in the name files too.
-	ans = coreapi.MatchAnswer{Matters: []coreapi.MatchMatter{{ID: "m1", Name: "Doe - 26AB-CV00123", Status: "open", Clients: []coreapi.MatchClient{pat()}, Via: []string{"case_number_in_name"}}}}
+	ans = coreapi.MatchAnswer{Matters: []coreapi.MatchMatter{{ID: "m1", Name: "Doe - 26AB-CV00123", Status: "open", Clients: []coreapi.MatchClient{pat()}, Via: "case_number_in_name"}}}
 	d, _ = Decide(ctx, in, cfg(), ans, nil)
 	if d.Outcome != File || d.How != HowCourt {
 		t.Fatalf("court by name: %+v", d)
@@ -261,7 +267,7 @@ func TestCourtAIPick(t *testing.T) {
 	// Surname only (no first name) on two matters, so the deterministic steps leave candidates.
 	in := notice("Notice to Doe regarding hearing.")
 	m1, m2 := matter("m1", "2026-0042", "open", "", "client_name"), matter("m2", "2026-0043", "open", "", "client_name")
-	m2.Clients = []coreapi.MatchClient{{ContactID: "c-sam", GivenName: "Sam", FamilyName: "Doe"}}
+	m2.Clients = []coreapi.MatchClient{{GivenName: "Sam", FamilyName: "Doe"}}
 	ans := coreapi.MatchAnswer{Matters: []coreapi.MatchMatter{m1, m2}}
 	ask := func(answer string, err error) (Picker, *int) {
 		n := 0
@@ -269,19 +275,19 @@ func TestCourtAIPick(t *testing.T) {
 	}
 
 	// MOD-EML-17: an answer naming a candidate files with auto_court_ai.
-	p, n := ask("m2", nil)
+	p, n := ask(`{"matter": "2026-0043", "why": "Sam Doe is the client"}`, nil)
 	d, _ := Decide(ctx, in, cfg(), ans, p)
 	if d.Outcome != File || d.How != HowCourtAI || d.MatterID != "m2" || *n != 1 {
 		t.Fatalf("ai pick: %+v", d)
 	}
 	// An answer naming a matter outside the candidates files nothing.
-	p, _ = ask("m-elsewhere", nil)
+	p, _ = ask(`{"matter": "2026-0999", "why": "elsewhere"}`, nil)
 	d, _ = Decide(ctx, in, cfg(), ans, p)
 	if d.Outcome != Queue || d.Reason != AINotCandidate {
 		t.Fatalf("not candidate: %+v", d)
 	}
 	// "none" sets ai_declined, and the next match doesn't ask again.
-	p, n = ask("", nil)
+	p, n = ask(`{"matter": "none", "why": "no candidate fits"}`, nil)
 	d, _ = Decide(ctx, in, cfg(), ans, p)
 	if d.Outcome != Queue || d.Reason != AINone || !d.AIDeclined {
 		t.Fatalf("none: %+v", d)
@@ -293,7 +299,7 @@ func TestCourtAIPick(t *testing.T) {
 	}
 	// Turned off: never asked.
 	in.AIDeclined = false
-	p, n = ask("m1", nil)
+	p, n = ask(`{"matter": "2026-0042"}`, nil)
 	d, _ = Decide(ctx, in, Config{Patterns: defaultPatterns(t)}, ans, p)
 	if *n != 0 || d.Outcome != Queue {
 		t.Fatalf("off: %+v", d)
@@ -304,6 +310,32 @@ func TestCourtAIPick(t *testing.T) {
 	if d.Outcome != Queue || d.Reason != AIFailed || d.AIDeclined {
 		t.Fatalf("failed: %+v", d)
 	}
+	// A reply that is not the asked-for JSON is a failed call, not a "none".
+	p, _ = ask("I think it is the second one.", nil)
+	d, _ = Decide(ctx, in, cfg(), ans, p)
+	if d.Outcome != Queue || d.Reason != AIFailed || d.AIDeclined {
+		t.Fatalf("unreadable: %+v", d)
+	}
+}
+
+// The pick prompt is Unified's sol-matcher prompt: its system instruction, the notice,
+// and one line per candidate naming the matter number the model answers with.
+func TestPickInput(t *testing.T) {
+	m := matter("m1", "2026-0042", "open", "26AB-CV00123")
+	m.PracticeArea = "Probate"
+	in := PickInput("Notice of filing", "Doe v. Roe. A document was filed.", []string{"26AB-CV00123"}, []coreapi.MatchMatter{m})
+	if in["system"] != pickSystem || !strings.Contains(pickSystem, `{"matter": "<internal number from the list>" | "none"`) {
+		t.Fatalf("system %q", in["system"])
+	}
+	want := "Notice subject: Notice of filing\nCase number: 26AB-CV00123\n\nNotice text:\nDoe v. Roe. A document was filed.\n\n" +
+		"Candidate matters:\n1. 2026-0042 | Doe v. Roe | client Pat Doe | case numbers: 26AB-CV00123 | Probate | open"
+	if in["prompt"] != want {
+		t.Fatalf("prompt %q", in["prompt"])
+	}
+	// A reply wrapped in prose or a code fence still reads.
+	if id, _, _, ok := ParsePick("```json\n{\"matter\": \"2026-0042\", \"why\": \"x\"}\n```", []coreapi.MatchMatter{m}); !ok || id != "m1" {
+		t.Fatalf("fenced reply: %q %v", id, ok)
+	}
 }
 
 func TestNameTokensCapped(t *testing.T) {
@@ -313,5 +345,35 @@ func TestNameTokensCapped(t *testing.T) {
 	}
 	if n := len(NameTokens("", text)); n != 50 {
 		t.Fatalf("got %d tokens", n)
+	}
+}
+
+// The core reports one reason per matter, its strongest, so a matter found by its number
+// or its client's name can come back as address or known. The rules still place it.
+func TestOneReasonPerMatter(t *testing.T) {
+	// The client mailed filing+2026-0042@ for the matter: it comes back as address.
+	in := Input{Role: "filing", PlusAddressing: true, AccountAddress: "filing@firm.example.test", FirmDomains: firm,
+		From: []string{"pat@client.example.test"}, To: []string{"filing+2026-0042@firm.example.test"}}
+	ans := coreapi.MatchAnswer{ContactsByAddress: contacts("pat@client.example.test", "c-pat"),
+		Matters: []coreapi.MatchMatter{matter("m1", "2026-0042", "open", "", "address"), matter("m2", "2026-0050", "open", "", "address")}}
+	d, _ := Decide(context.Background(), in, cfg(), ans, nil)
+	if d.Outcome != File || d.How != HowToken || d.MatterID != "m1" {
+		t.Fatalf("number token reported as address: %+v", d)
+	}
+	// A surname token on the client's one open matter, also reported as address.
+	in.To = []string{"filing+doe@firm.example.test"}
+	ans.Matters = []coreapi.MatchMatter{matter("m1", "2026-0042", "open", "", "address")}
+	d, _ = Decide(context.Background(), in, cfg(), ans, nil)
+	if d.Outcome != File || d.How != HowToken || d.MatterID != "m1" {
+		t.Fatalf("surname token reported as address: %+v", d)
+	}
+	// A court notice in a thread whose matter is closed: the matter comes back as known,
+	// and the caption's client name still places it.
+	court := Input{Role: "court", FirmDomains: firm, From: []string{"noticing@court.example.test"}, ThreadMatters: []string{"m1"},
+		Subject: "Notice of hearing", Text: "In re the matter of Pat Doe"}
+	ans = coreapi.MatchAnswer{Matters: []coreapi.MatchMatter{matter("m1", "2026-0042", "closed", "", "known")}}
+	d, _ = Decide(context.Background(), court, cfg(), ans, nil)
+	if d.Outcome != File || d.How != HowCourtName || d.MatterID != "m1" {
+		t.Fatalf("court name reported as known: %+v", d)
 	}
 }

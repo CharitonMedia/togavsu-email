@@ -18,6 +18,7 @@ const (
 	matchEntriesMax = (two + two + one) * ten
 	// nameTextMax: surnames are read from the subject and the first 4,000 bytes of text.
 	nameTextMax = (two + two) * thousand
-	// aiTextMax: the court AI pick sees at most 8,000 bytes of the notice text.
-	aiTextMax = two * nameTextMax
+	// aiTextMax: the court AI pick sees at most 3,000 bytes of the notice text, as
+	// Unified's sol-matcher sends it.
+	aiTextMax = (two + one) * thousand
 )

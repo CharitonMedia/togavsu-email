@@ -51,6 +51,8 @@ type Mailbox struct {
 	Timeout     bool
 	StaleCursor bool
 	FailSend    error
+	// BeforeSend, when set, runs at the start of Send, before the failure knobs.
+	BeforeSend  func()
 	dropOnFetch map[string]bool
 
 	// Records.
@@ -375,6 +377,9 @@ func (m *Mailbox) MarkRead(_ context.Context, r provider.Ref, read bool) error {
 func (m *Mailbox) Send(_ context.Context, raw []byte, env provider.Envelope) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.BeforeSend != nil {
+		m.BeforeSend()
+	}
 	if err := m.gate(); err != nil {
 		return "", err
 	}

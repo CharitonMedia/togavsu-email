@@ -30,6 +30,7 @@ var (
 	ErrNoAccount     = errors.New("no_account")     // 409: nothing to send from
 	ErrFailed        = errors.New("send_failed")    // 502
 	ErrNotConfigured = errors.New("not_configured") // 503, system mail
+	ErrInProgress    = errors.New("in_progress")    // 409, system mail: the first request with this id is still sending
 )
 
 // Invalid is a refused compose with its reason.
@@ -392,11 +393,12 @@ func PartsOf(pm *mailparse.Message) []store.Part {
 
 // SystemMail is the core's CC-1 body.
 type SystemMail struct {
-	ID          string `json:"id"`
-	Kind        string `json:"kind"`
-	To          string `json:"to"`
-	Subject     string `json:"subject"`
-	Text        string `json:"text"`
+	ID   string `json:"id"`
+	Kind string `json:"kind"`
+	// To is a list, as the core's system mail router posts it (CC-1).
+	To          []string `json:"to"`
+	Subject     string   `json:"subject"`
+	Text        string   `json:"text"`
 	Attachments []struct {
 		Name        string `json:"name"`
 		ContentType string `json:"content_type"`
@@ -405,13 +407,15 @@ type SystemMail struct {
 }
 
 // System sends one system mail through the account marked system_mail. A repeated id
-// returns the first answer and sends nothing; the body is cleared once sent, because
-// system mail carries password reset links.
+// for a sent mail returns the first answer and sends nothing; a repeated id while the
+// first request is still sending gets ErrInProgress; a repeated id for a failed send
+// tries it again, since that mail never went out. The body is cleared once sent,
+// because system mail carries password reset links.
 func (s *Sender) System(ctx context.Context, sm SystemMail) (Result, error) {
 	if strings.TrimSpace(sm.ID) == "" {
 		return Result{}, &Invalid{"id", "required"}
 	}
-	to := Addresses([]string{sm.To})
+	to := Addresses(sm.To)
 	if err := validList("to", to, true); err != nil {
 		return Result{}, err
 	}
@@ -435,19 +439,43 @@ func (s *Sender) System(ctx context.Context, sm SystemMail) (Result, error) {
 	}
 	o := store.Outbound{AccountID: acct.ID, Kind: "system", IdempotencyKey: "system:" + sm.ID, To: to, Subject: sm.Subject, BodyText: sm.Text,
 		BodySHA256: mailparse.Sum([]byte(sm.Text)), SystemKind: sm.Kind}
-	if _, err := s.Store.BeginOutbound(ctx, &o); err != nil {
-		return Result{}, err
-	}
+	// Built before the row is claimed, so a message that cannot be built never leaves a
+	// queued row behind.
 	raw, err := Build(Message{From: acct.Address, To: to, Subject: sm.Subject, Text: sm.Text, MessageID: newMessageID(acct.Address), Date: s.now(), Attachments: atts})
 	if err != nil {
 		return Result{}, err
 	}
-	ref, err := s.deliver(ctx, acct, raw, provider.Envelope{From: acct.Address, To: to})
+	existing, err := s.Store.BeginOutbound(ctx, &o)
 	if err != nil {
-		_ = s.Store.FinishOutbound(ctx, o.ID, "failed", "", err.Error(), false)
+		return Result{}, err
+	}
+	if existing {
+		switch o.Status {
+		case "sent", "recorded":
+			return Result{Status: "sent", OutboundID: o.ID, ProviderRef: o.ProviderRef, AccountID: o.AccountID}, nil
+		case "failed":
+			claimed, err := s.Store.ClaimFailedOutbound(ctx, o.ID)
+			if err != nil {
+				return Result{}, err
+			}
+			if !claimed {
+				return Result{}, ErrInProgress
+			}
+		default:
+			return Result{}, ErrInProgress
+		}
+	}
+	ref, err := s.deliver(ctx, acct, raw, provider.Envelope{From: acct.Address, To: to})
+	// Repeats get 409 while the row is queued, so the row is finished even if the caller
+	// hung up: a row left queued would refuse every retry.
+	done := context.WithoutCancel(ctx)
+	if err != nil {
+		if ferr := s.Store.FinishOutbound(done, o.ID, "failed", "", err.Error(), false); ferr != nil {
+			return Result{}, ferr
+		}
 		return Result{Status: "failed", OutboundID: o.ID, Error: err.Error()}, fmt.Errorf("%w: %v", ErrFailed, err)
 	}
-	if err := s.Store.FinishOutbound(ctx, o.ID, "sent", ref, "", true); err != nil {
+	if err := s.Store.FinishOutbound(done, o.ID, "sent", ref, "", true); err != nil {
 		return Result{}, err
 	}
 	return Result{Status: "sent", OutboundID: o.ID, ProviderRef: ref, AccountID: acct.ID}, nil

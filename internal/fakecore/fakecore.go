@@ -604,10 +604,24 @@ func (c *Core) clientsOf(matterID string) []map[string]string {
 	for _, p := range c.Parties {
 		if p.MatterID == matterID && p.Role == "client" {
 			ct := c.Contacts[p.ContactID]
-			out = append(out, map[string]string{"contact_id": ct.ID, "given_name": ct.Given, "family_name": ct.Family})
+			out = append(out, map[string]string{"given_name": ct.Given, "family_name": ct.Family})
 		}
 	}
 	return out
+}
+
+// viaRank is the core's order of matchMail reasons: a matter found several ways carries
+// only the first (internal/practice/mail_match.go, mailViaRankOf).
+var viaRank = []string{"known", "address", "matter_number", "case_number", "case_number_in_name", "client_name"}
+
+// strongest is the first of viaRank that via holds.
+func strongest(via map[string]bool) string {
+	for _, v := range viaRank {
+		if via[v] {
+			return v
+		}
+	}
+	return ""
 }
 
 func (c *Core) matchMail(w http.ResponseWriter, r *http.Request, a actor) {
@@ -638,7 +652,7 @@ func (c *Core) matchMail(w http.ResponseWriter, r *http.Request, a actor) {
 			}
 			for _, e := range ct.Emails {
 				if strings.EqualFold(e, addr) {
-					byAddr[addr] = append(byAddr[addr], map[string]string{"contact_id": ct.ID, "given_name": ct.Given, "family_name": ct.Family})
+					byAddr[addr] = append(byAddr[addr], map[string]string{"id": ct.ID, "given_name": ct.Given, "family_name": ct.Family})
 					contactIDs[ct.ID] = true
 				}
 			}
@@ -647,7 +661,7 @@ func (c *Core) matchMail(w http.ResponseWriter, r *http.Request, a actor) {
 	numbers, names, known := lowerSet(req.MatterNumbers), lowerSet(req.NameTokens), lowerSet(req.KnownMatterIDs)
 	type hit struct {
 		m   *Matter
-		via []string
+		via string
 	}
 	var hits []hit
 	ids := make([]string, 0, len(c.Matters))
@@ -660,34 +674,39 @@ func (c *Core) matchMail(w http.ResponseWriter, r *http.Request, a actor) {
 		if !c.canRead(actor{user: a.user, service: a.service}, m) {
 			continue
 		}
-		var via []string
+		via := map[string]bool{}
 		for _, p := range c.Parties {
-			if p.MatterID == m.ID && contactIDs[p.ContactID] {
-				via = append(via, "address")
+			if p.MatterID == m.ID && p.Role == "client" && contactIDs[p.ContactID] {
+				via["address"] = true
 				break
 			}
 		}
 		if numbers[strings.ToLower(m.Number)] {
-			via = append(via, "matter_number")
+			via["matter_number"] = true
 		}
 		for _, cn := range req.CaseNumbers {
 			if m.CaseNumber != "" && m.CaseNumber == cn {
-				via = append(via, "case_number")
-			} else if inName(m.Name, cn) {
-				via = append(via, "case_number_in_name")
+				via["case_number"] = true
+			}
+			if inName(m.Name, cn) {
+				via["case_number_in_name"] = true
 			}
 		}
-		for _, cl := range c.clientsOf(m.ID) {
-			if names[strings.ToLower(cl["family_name"])] {
-				via = append(via, "client_name")
-				break
+		for _, p := range c.Parties {
+			if p.MatterID != m.ID || p.Role != "client" {
+				continue
+			}
+			ct := c.Contacts[p.ContactID]
+			full := strings.ToLower(strings.TrimSpace(ct.Given + " " + ct.Family))
+			if names[strings.ToLower(ct.Family)] || names[strings.ToLower(ct.Given)] || names[full] {
+				via["client_name"] = true
 			}
 		}
 		if known[strings.ToLower(m.ID)] {
-			via = append(via, "known")
+			via["known"] = true
 		}
-		if len(via) > 0 && len(hits) < maxMatchEntries {
-			hits = append(hits, hit{m, via})
+		if v := strongest(via); v != "" && len(hits) < maxMatchEntries {
+			hits = append(hits, hit{m, v})
 		}
 	}
 	out := map[string]any{"contacts_by_address": byAddr}
@@ -1111,13 +1130,15 @@ func (c *Core) notify(w http.ResponseWriter, r *http.Request, _ actor) {
 		problem(w, http.StatusBadRequest, "validation_failed", err.Error())
 		return
 	}
-	emailed, ok := notificationDefaults[req.Kind]
+	// The core takes a module's kinds only as {module_id}.{kind} (CORE-03).
+	emailed, ok := notificationDefaults[strings.TrimPrefix(req.Kind, Module+".")]
+	ok = ok && strings.HasPrefix(req.Kind, Module+".")
 	u := c.Users[req.UserID]
 	if !ok || u == nil || !u.Active || req.Title == "" || !strings.HasPrefix(req.Link, "/modules/"+Module+"/") {
 		problem(w, http.StatusBadRequest, "validation_failed", "kind, user, title or link")
 		return
 	}
-	c.Notices = append(c.Notices, Notification{UserID: req.UserID, Kind: Module + "." + req.Kind, Title: req.Title, Link: req.Link, Emailed: emailed})
+	c.Notices = append(c.Notices, Notification{UserID: req.UserID, Kind: req.Kind, Title: req.Title, Link: req.Link, Emailed: emailed})
 	writeJSON(w, http.StatusCreated, map[string]any{"created": one, "notification_ids": []string{ids.Now()}})
 }
 
@@ -1135,7 +1156,8 @@ func (c *Core) aiCall(w http.ResponseWriter, r *http.Request, a actor) {
 		return
 	}
 	c.AICalls++
-	out := map[string]any{"matter_id": ""}
+	// The core answers the model's reply as output.text (CallAI).
+	out := map[string]any{"text": `{"matter": "none"}`}
 	if c.AI != nil {
 		out = c.AI(req.Input)
 	}
@@ -1144,7 +1166,7 @@ func (c *Core) aiCall(w http.ResponseWriter, r *http.Request, a actor) {
 
 func (c *Core) exchangeDevice(w http.ResponseWriter, r *http.Request, _ actor) {
 	var req struct {
-		DeviceSecret string `json:"device_secret"`
+		DeviceSecret string `json:"secret"`
 		MatterID     string `json:"matter_id"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req)
