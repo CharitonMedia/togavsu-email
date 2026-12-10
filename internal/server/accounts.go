@@ -54,7 +54,7 @@ func (s *Server) listAccounts(w http.ResponseWriter, r *http.Request, v Viewer) 
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"data": as})
+	writeJSON(w, http.StatusOK, map[string]any{"data": as, "mail_servers": s.mailServers(r.Context())})
 	return nil
 }
 

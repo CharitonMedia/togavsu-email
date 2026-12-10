@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 
@@ -85,14 +86,20 @@ func (s *Server) inboxAPI(w http.ResponseWriter, r *http.Request, v Viewer) erro
 	if folder != "sent" {
 		folder = "inbox"
 	}
-	rows, err := s.Store.Inbox(r.Context(), ownAccountIDs(own), folder, inboxRows)
+	ids := ownAccountIDs(own)
+	rows, err := s.Store.Inbox(r.Context(), ids, folder, inboxRows)
 	if err != nil {
 		return err
 	}
 	if rows == nil {
 		rows = []store.Message{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"data": rows, "folder": folder})
+	// unread and has_accounts are what the Inbox tab and widget show beside the rows.
+	unread, err := s.Store.UnreadCount(r.Context(), ids)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": rows, "folder": folder, "unread": unread, "has_accounts": len(own) > zero})
 	return nil
 }
 
@@ -217,22 +224,56 @@ func (s *Server) accountsPage(w http.ResponseWriter, r *http.Request, v Viewer) 
 		return err
 	}
 	data := map[string]any{"Title": "Mail accounts", "Ctx": v.Token, "Accounts": as, "Admin": v.Admin(), "Prefs": p}
-	// An IMAP/SMTP account uses the firm's admin-set servers; the form shows them and
-	// says which setting to fill in when one is missing.
-	if st, err := s.Settings(r.Context()); err != nil {
-		data["MailServerProblem"] = "the firm's mail server settings can't be read right now. Try again."
+	ms := s.mailServers(r.Context())
+	if ms.Problem != "" {
+		data["MailServerProblem"] = ms.Problem
 	} else {
-		for _, m := range []config.MailServer{st.IMAPServer(), st.SMTPServer()} {
-			host, _, err := m.Server()
-			if err != nil {
-				data["MailServerProblem"] = err.Error()
-				break
-			}
-			port := m.DefaultPort()
-			data[m.Kind+"Host"], data[m.Kind+"Port"], data[m.Kind+"Security"] = host, port, m.DefaultSecurity(port)
+		for kind, sv := range map[string]*MailServerInfo{"IMAP": ms.IMAP, "SMTP": ms.SMTP} {
+			data[kind+"Host"], data[kind+"Port"], data[kind+"Security"] = sv.Host, sv.Port, sv.Security
 		}
 	}
 	return renderFrame(w, r, accountsTpl, data)
+}
+
+// MailServerInfo is one of the firm's admin-set mail servers with its default port
+// and security.
+type MailServerInfo struct {
+	Host     string `json:"host"`
+	Port     int    `json:"port"`
+	Security string `json:"security"`
+}
+
+// MailServers is what the IMAP/SMTP connect form shows: the firm's servers, or the
+// problem that stops an IMAP/SMTP account from connecting.
+type MailServers struct {
+	IMAP    *MailServerInfo `json:"imap,omitempty"`
+	SMTP    *MailServerInfo `json:"smtp,omitempty"`
+	Problem string          `json:"problem,omitempty"`
+}
+
+// mailServers reads the firm's IMAP and SMTP servers. An IMAP/SMTP account uses the
+// firm's admin-set servers; the form shows them and says which setting to fill in when
+// one is missing.
+func (s *Server) mailServers(ctx context.Context) MailServers {
+	st, err := s.Settings(ctx)
+	if err != nil {
+		return MailServers{Problem: "the firm's mail server settings can't be read right now. Try again."}
+	}
+	var out MailServers
+	for _, m := range []config.MailServer{st.IMAPServer(), st.SMTPServer()} {
+		host, _, err := m.Server()
+		if err != nil {
+			return MailServers{Problem: err.Error()}
+		}
+		port := m.DefaultPort()
+		info := &MailServerInfo{Host: host, Port: port, Security: m.DefaultSecurity(port)}
+		if m.Kind == "SMTP" {
+			out.SMTP = info
+		} else {
+			out.IMAP = info
+		}
+	}
+	return out
 }
 
 // Thread is a matter's filings in one thread.
@@ -362,16 +403,31 @@ func quote(m store.Message) string {
 	return b.String()
 }
 
-func (s *Server) composePage(w http.ResponseWriter, r *http.Request, v Viewer) error {
+// ComposeDraft is what the compose screen fills in before the viewer types: for a
+// reply or forward the quoted message, for a matter its client's address and the files
+// that may be attached, the accounts the viewer may send from, and a fresh
+// idempotency key. A bot reads it from GET /api/compose and sends with POST /api/send.
+type ComposeDraft struct {
+	Kind           string          `json:"kind"`
+	ReplyTo        string          `json:"reply_to,omitempty"`
+	To             string          `json:"to"`
+	Cc             string          `json:"cc"`
+	Subject        string          `json:"subject"`
+	Body           string          `json:"body"`
+	Matter         *coreapi.Matter `json:"matter,omitempty"`
+	Files          []coreapi.File  `json:"files"`
+	Accounts       []store.Account `json:"accounts"`
+	IdempotencyKey string          `json:"idempotency_key"`
+	heading        string
+}
+
+// composeDraft builds the compose screen's draft from its query: matter_id, reply_to,
+// kind (reply or forward) and all (reply to all).
+func (s *Server) composeDraft(ctx context.Context, v Viewer, q url.Values) (ComposeDraft, error) {
 	if !v.Staff() {
-		return errNotFound
+		return ComposeDraft{}, errNotFound
 	}
-	ctx := r.Context()
-	q := r.URL.Query()
-	d := map[string]any{"Title": "New email", "Heading": "New email", "Ctx": v.Token, "Kind": "quick", "Key": "c-" + randomKey()}
-	if q.Get("sent") != "" {
-		d["Error"] = "Sent."
-	}
+	d := ComposeDraft{Kind: "quick", heading: "New email", IdempotencyKey: "c-" + randomKey(), Files: []coreapi.File{}, Accounts: []store.Account{}}
 	matterID := q.Get("matter_id")
 	if matterID == "" {
 		matterID = v.Matter
@@ -379,19 +435,18 @@ func (s *Server) composePage(w http.ResponseWriter, r *http.Request, v Viewer) e
 	if id := q.Get("reply_to"); id != "" {
 		m, err := s.visibleMessage(ctx, v, id)
 		if err != nil {
-			return err
+			return ComposeDraft{}, err
 		}
 		kind := q.Get("kind")
 		if kind != "forward" {
 			kind = "reply"
 		}
-		d["Kind"], d["ReplyTo"] = kind, m.ID
+		d.Kind, d.ReplyTo = kind, m.ID
 		subj := m.Subject
 		if kind == "reply" {
 			if !strings.HasPrefix(strings.ToLower(subj), "re:") {
 				subj = "Re: " + subj
 			}
-			to := []string{m.FromAddr}
 			if q.Get("all") != "" {
 				own := map[string]bool{strings.ToLower(m.AccountAddress): true}
 				var cc []string
@@ -400,17 +455,17 @@ func (s *Server) composePage(w http.ResponseWriter, r *http.Request, v Viewer) e
 						cc = append(cc, a)
 					}
 				}
-				d["Cc"] = strings.Join(cc, ", ")
+				d.Cc = strings.Join(cc, ", ")
 			}
-			d["To"] = strings.Join(to, ", ")
-			d["Heading"] = "Reply"
+			d.To = m.FromAddr
+			d.heading = "Reply"
 		} else {
 			if !strings.HasPrefix(strings.ToLower(subj), "fwd:") {
 				subj = "Fwd: " + subj
 			}
-			d["Heading"] = "Forward"
+			d.heading = "Forward"
 		}
-		d["Subject"], d["Body"] = subj, quote(m)
+		d.Subject, d.Body = subj, quote(m)
 		if f, err := s.Store.Filing(ctx, m.ID); err == nil && matterID == "" {
 			matterID = f.MatterID
 		}
@@ -418,29 +473,53 @@ func (s *Server) composePage(w http.ResponseWriter, r *http.Request, v Viewer) e
 	if matterID != "" {
 		mt, err := s.Core.GetMatter(ctx, v.Auth(), matterID)
 		if err != nil {
-			return err
+			return ComposeDraft{}, err
 		}
-		d["Matter"] = mt
-		if files, err := s.Core.ListFiles(ctx, v.Auth(), matterID); err == nil {
-			d["Files"] = files
+		d.Matter = &mt
+		if files, err := s.Core.ListFiles(ctx, v.Auth(), matterID); err == nil && files != nil {
+			d.Files = files
 		}
-		if d["To"] == nil && d["ReplyTo"] == nil {
-			d["To"] = s.primaryClientAddress(ctx, v, matterID)
+		if d.ReplyTo == "" {
+			d.To = s.primaryClientAddress(ctx, v, matterID)
 		}
 	}
 	if own, err := s.Store.PersonalAccounts(ctx, v.UserID); err == nil {
-		var can []store.Account
 		for _, a := range own {
 			if a.CanSend {
-				can = append(can, a)
+				d.Accounts = append(d.Accounts, a)
 			}
 		}
-		d["Accounts"] = can
 	}
-	if p, err := s.Store.Prefs(ctx, v.UserID); err == nil && p.SignatureText != "" && d["Body"] == nil {
-		d["Body"] = "\n\n-- \n" + p.SignatureText
+	if p, err := s.Store.Prefs(ctx, v.UserID); err == nil && p.SignatureText != "" && d.ReplyTo == "" {
+		d.Body = "\n\n-- \n" + p.SignatureText
 	}
-	return renderFrame(w, r, composeTpl, d)
+	return d, nil
+}
+
+func (s *Server) composePage(w http.ResponseWriter, r *http.Request, v Viewer) error {
+	d, err := s.composeDraft(r.Context(), v, r.URL.Query())
+	if err != nil {
+		return err
+	}
+	data := map[string]any{"Title": "New email", "Heading": d.heading, "Ctx": v.Token, "Kind": d.Kind, "Key": d.IdempotencyKey,
+		"ReplyTo": d.ReplyTo, "To": d.To, "Cc": d.Cc, "Subject": d.Subject, "Body": d.Body, "Files": d.Files, "Accounts": d.Accounts}
+	if d.Matter != nil {
+		data["Matter"] = d.Matter
+	}
+	if r.URL.Query().Get("sent") != "" {
+		data["Error"] = "Sent."
+	}
+	return renderFrame(w, r, composeTpl, data)
+}
+
+// composeAPI answers the compose screen's draft as JSON.
+func (s *Server) composeAPI(w http.ResponseWriter, r *http.Request, v Viewer) error {
+	d, err := s.composeDraft(r.Context(), v, r.URL.Query())
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, d)
+	return nil
 }
 
 type sendBody struct {

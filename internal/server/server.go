@@ -75,60 +75,98 @@ func (s *Server) log() *slog.Logger {
 // Handler routes every module path.
 func (s *Server) Handler() http.Handler {
 	m := http.NewServeMux()
-	// Frames.
-	m.HandleFunc("GET /inbox", s.page(s.inboxPage))
-	m.HandleFunc("GET /unfiled", s.page(s.unfiledPage))
-	m.HandleFunc("GET /accounts", s.page(s.accountsPage))
-	m.HandleFunc("GET /matter", s.page(s.matterPage))
-	m.HandleFunc("GET /matter/recent", s.page(s.recentPage))
-	m.HandleFunc("GET /compose", s.page(s.composePage))
-	m.HandleFunc("GET /widget/inbox", s.page(s.inboxWidget))
-	m.HandleFunc("GET /widget/unfiled", s.page(s.unfiledWidget))
-	m.HandleFunc("GET /search", s.page(s.searchPage))
-	m.HandleFunc("GET /messages/{id}", s.page(s.messagePage))
-	m.HandleFunc("GET /file/{id}", s.page(s.fileDialog))
-	m.HandleFunc("GET /preview/{id}", s.page(s.preview))
-	m.HandleFunc("GET /badge/unfiled", s.api(s.badge))
-	m.HandleFunc("GET /static/app.js", appJS)
-
-	// The JSON API the frames' forms and scripts call.
-	m.HandleFunc("GET /api/queue", s.api(s.queueList))
-	m.HandleFunc("GET /api/queue/{id}", s.api(s.queueRow))
-	m.HandleFunc("POST /api/queue/{id}/{action}", s.api(s.queueAction))
-	m.HandleFunc("POST /api/queue/defer-all", s.api(s.deferAll))
-	m.HandleFunc("GET /api/matters", s.api(s.matterSearch))
-	m.HandleFunc("GET /api/matters/{id}/mail", s.api(s.matterMail))
-	m.HandleFunc("GET /api/inbox", s.api(s.inboxAPI))
-	m.HandleFunc("GET /api/messages/{id}", s.api(s.messageAPI))
-	m.HandleFunc("POST /api/messages/{id}/read", s.api(s.markRead))
-	m.HandleFunc("POST /api/send", s.api(s.sendAPI))
-	m.HandleFunc("GET /api/search", s.api(s.searchAPI))
-	m.HandleFunc("GET /api/accounts", s.api(s.listAccounts))
-	m.HandleFunc("POST /api/accounts", s.api(s.connectIMAP))
-	m.HandleFunc("GET /api/accounts/{id}", s.api(s.getAccount))
-	m.HandleFunc("POST /api/accounts/{id}/{action}", s.api(s.accountAction))
-	m.HandleFunc("POST /api/oauth/start", s.api(s.oauthStart))
-	m.HandleFunc("GET /api/prefs", s.api(s.getPrefs))
-	m.HandleFunc("POST /api/prefs", s.api(s.savePrefs))
-	m.HandleFunc("GET /api/status", s.statusAPI)
-	m.HandleFunc("GET /api/openapi.json", openAPI)
-
-	// No context token: the provider's redirect, the core's webhooks, health.
-	m.HandleFunc("GET /oauth/callback", s.oauthCallback)
-	m.HandleFunc("POST /events", s.events)
-	m.HandleFunc("POST /system-mail", s.systemMail)
-	m.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
-
-	// The Outlook add-in.
-	m.HandleFunc("GET /outlook-addin/manifest.xml", s.page(s.addinManifest))
-	m.HandleFunc("GET /outlook-addin/{file}", addinFile)
-	m.HandleFunc("GET /addin/api/ping", s.addin(s.addinPing))
-	m.HandleFunc("POST /addin/api/suggest", s.addin(s.addinSuggest))
-	m.HandleFunc("GET /addin/api/matters", s.addin(s.addinMatters))
-	m.HandleFunc("GET /addin/api/contacts", s.addin(s.addinContacts))
-	m.HandleFunc("POST /addin/api/file", s.addin(s.addinFile))
-	m.HandleFunc("GET /addin/api/plus-address", s.addin(s.addinPlus))
+	for _, rt := range s.routes() {
+		m.HandleFunc(rt.pattern, rt.h)
+	}
 	return m
+}
+
+// route is one registered pattern. Every pattern under /api/ is listed in
+// openapi.json (openapi_test.go checks it), so a bot can do what the screens do.
+type route struct {
+	pattern string
+	h       http.HandlerFunc
+}
+
+// QueueActions and AccountActions are the actions POST /api/queue/{id}/<action> and
+// POST /api/accounts/{id}/<action> take; each is a separate route and API operation.
+var (
+	QueueActions   = []string{"file", "defer", "restore", "dismiss", "retry"}
+	AccountActions = []string{"pause", "resume", "sync", "default-send", "system-mail", "remove", "edit"}
+)
+
+// withAction sets the {action} path value a shared action handler reads.
+func withAction(action string, h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		r.SetPathValue("action", action)
+		h(w, r)
+	}
+}
+
+func (s *Server) routes() []route {
+	rs := []route{
+		// Frames.
+		{"GET /inbox", s.page(s.inboxPage)},
+		{"GET /unfiled", s.page(s.unfiledPage)},
+		{"GET /accounts", s.page(s.accountsPage)},
+		{"GET /matter", s.page(s.matterPage)},
+		{"GET /matter/recent", s.page(s.recentPage)},
+		{"GET /compose", s.page(s.composePage)},
+		{"GET /widget/inbox", s.page(s.inboxWidget)},
+		{"GET /widget/unfiled", s.page(s.unfiledWidget)},
+		{"GET /search", s.page(s.searchPage)},
+		{"GET /messages/{id}", s.page(s.messagePage)},
+		{"GET /file/{id}", s.page(s.fileDialog)},
+		{"GET /preview/{id}", s.page(s.preview)},
+		{"GET /badge/unfiled", s.api(s.badge)},
+		{"GET /static/app.js", appJS},
+
+		// The JSON API the frames' forms and scripts call, and bots call through the
+		// core's MCP tools.
+		{"GET /api/queue", s.api(s.queueList)},
+		{"GET /api/queue/{id}", s.api(s.queueRow)},
+		{"POST /api/queue/defer-all", s.api(s.deferAll)},
+		{"GET /api/matters", s.api(s.matterSearch)},
+		{"GET /api/matters/{id}/mail", s.api(s.matterMail)},
+		{"GET /api/inbox", s.api(s.inboxAPI)},
+		{"GET /api/messages/{id}", s.api(s.messageAPI)},
+		{"POST /api/messages/{id}/read", s.api(s.markRead)},
+		{"GET /api/compose", s.api(s.composeAPI)},
+		{"POST /api/send", s.api(s.sendAPI)},
+		{"GET /api/search", s.api(s.searchAPI)},
+		{"GET /api/accounts", s.api(s.listAccounts)},
+		{"POST /api/accounts", s.api(s.connectIMAP)},
+		{"GET /api/accounts/{id}", s.api(s.getAccount)},
+		{"POST /api/oauth/start", s.api(s.oauthStart)},
+		{"GET /api/prefs", s.api(s.getPrefs)},
+		{"POST /api/prefs", s.api(s.savePrefs)},
+		{"GET /api/outlook-addin/manifest.xml", s.api(s.addinManifest)},
+		{"GET /api/status", s.statusAPI},
+		{"GET /api/openapi.json", openAPI},
+
+		// No context token: the provider's redirect, the core's webhooks, health.
+		{"GET /oauth/callback", s.oauthCallback},
+		{"POST /events", s.events},
+		{"POST /system-mail", s.systemMail},
+		{"GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) }},
+
+		// The Outlook add-in.
+		{"GET /outlook-addin/manifest.xml", s.page(s.addinManifest)},
+		{"GET /outlook-addin/{file}", addinFile},
+		{"GET /addin/api/ping", s.addin(s.addinPing)},
+		{"POST /addin/api/suggest", s.addin(s.addinSuggest)},
+		{"GET /addin/api/matters", s.addin(s.addinMatters)},
+		{"GET /addin/api/contacts", s.addin(s.addinContacts)},
+		{"POST /addin/api/file", s.addin(s.addinFile)},
+		{"GET /addin/api/plus-address", s.addin(s.addinPlus)},
+	}
+	for _, a := range QueueActions {
+		rs = append(rs, route{"POST /api/queue/{id}/" + a, withAction(a, s.api(s.queueAction))})
+	}
+	for _, a := range AccountActions {
+		rs = append(rs, route{"POST /api/accounts/{id}/" + a, withAction(a, s.api(s.accountAction))})
+	}
+	return rs
 }
 
 // Viewer is the person behind a request.
