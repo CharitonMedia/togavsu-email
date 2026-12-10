@@ -1,0 +1,2446 @@
+{
+ "openapi": "3.1.0",
+ "info": {
+  "title": "Togavsu Email module",
+  "version": "1.0.0",
+  "description": "API of the email Togavsu module, served by the core under /m/email/api/. Every call carries the viewer's X-Togavsu-Context-Token (or the context query parameter), and the module acts only as that viewer can. Times are Unix milliseconds."
+ },
+ "servers": [
+  {
+   "url": "/m/email"
+  }
+ ],
+ "security": [
+  {
+   "contextToken": []
+  }
+ ],
+ "paths": {
+  "/api/queue": {
+   "get": {
+    "operationId": "listUnfiledEmail",
+    "summary": "List unfiled email the viewer may see",
+    "parameters": [
+     {
+      "name": "filter",
+      "in": "query",
+      "required": false,
+      "description": "Empty for rows waiting to be filed (and error rows), or deferred for Review-Later rows",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "account_id",
+      "in": "query",
+      "required": false,
+      "description": "Only rows from this mail account",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "data": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/QueueRow"
+           }
+          }
+         },
+         "required": [
+          "data"
+         ]
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/api/queue/{id}": {
+   "get": {
+    "operationId": "getUnfiledEmail",
+    "summary": "One unfiled email with every suggested matter",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Message id"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/QueueRow"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/api/queue/{id}/file": {
+   "post": {
+    "operationId": "fileEmail",
+    "summary": "File an email to a matter as the viewer",
+    "description": "The core checks the viewer may write to the matter. A 409 with code message_not_in_mailbox means the message is gone from the mailbox; send without_attachments true to file it without its attachments.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Message id"
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "matter_id": {
+          "type": "string",
+          "description": "Core matter id"
+         },
+         "attorney_only": {
+          "type": "boolean",
+          "description": "Only attorneys and admins see the filing; only they may set it"
+         },
+         "without_attachments": {
+          "type": "boolean",
+          "description": "File the saved text alone when the message is gone from the mailbox"
+         }
+        },
+        "required": [
+         "matter_id"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Filing"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/api/queue/{id}/defer": {
+   "post": {
+    "operationId": "deferEmail",
+    "summary": "Move an unfiled email to Review-Later",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Message id"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "status": {
+           "type": "string",
+           "description": "The message's status after the action"
+          }
+         },
+         "required": [
+          "id",
+          "status"
+         ]
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/api/queue/{id}/restore": {
+   "post": {
+    "operationId": "restoreEmail",
+    "summary": "Return a deferred email to the unfiled queue",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Message id"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "status": {
+           "type": "string",
+           "description": "The message's status after the action"
+          }
+         },
+         "required": [
+          "id",
+          "status"
+         ]
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/api/queue/{id}/dismiss": {
+   "post": {
+    "operationId": "dismissEmail",
+    "summary": "Dismiss an unfiled email with a reason",
+    "description": "A filing account deletes the message at the provider, a court account marks it read, and a personal account leaves it.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Message id"
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "reason": {
+          "type": "string",
+          "description": "Why it is dismissed"
+         }
+        },
+        "required": [
+         "reason"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "status": {
+           "type": "string",
+           "description": "The message's status after the action"
+          }
+         },
+         "required": [
+          "id",
+          "status"
+         ]
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/api/queue/{id}/retry": {
+   "post": {
+    "operationId": "retryEmail",
+    "summary": "Read an error row again, or run a queue row through the matching rules again",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Message id"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "status": {
+           "type": "string",
+           "description": "The message's status after the action"
+          }
+         },
+         "required": [
+          "id",
+          "status"
+         ]
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/api/queue/defer-all": {
+   "post": {
+    "operationId": "deferAllEmail",
+    "summary": "Defer every unfiled email in view once confirm_count names their count",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "confirm_count": {
+          "type": "integer",
+          "description": "The number of rows in view, as listUnfiledEmail shows them"
+         },
+         "account_id": {
+          "type": "string",
+          "description": "Only rows from this mail account"
+         },
+         "filter": {
+          "type": "string",
+          "description": "Empty, or deferred"
+         }
+        },
+        "required": [
+         "confirm_count"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "deferred": {
+           "type": "integer",
+           "description": "How many rows were deferred"
+          }
+         },
+         "required": [
+          "deferred"
+         ]
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "The count does not match",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "code": {
+           "type": "string"
+          },
+          "detail": {
+           "type": "string"
+          },
+          "count": {
+           "type": "integer",
+           "description": "The number of rows in view; send it as confirm_count"
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/api/matters": {
+   "get": {
+    "operationId": "searchMatters",
+    "summary": "Search matters to file email to (staff)",
+    "parameters": [
+     {
+      "name": "q",
+      "in": "query",
+      "required": false,
+      "description": "Matter name, number or client",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "data": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Matter"
+           }
+          }
+         },
+         "required": [
+          "data"
+         ]
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/api/matters/{id}/mail": {
+   "get": {
+    "operationId": "listMatterEmail",
+    "summary": "A matter's filed email, grouped by thread",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Core matter id"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "threads": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Thread"
+           }
+          }
+         },
+         "required": [
+          "threads"
+         ]
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/api/inbox": {
+   "get": {
+    "operationId": "listInbox",
+    "summary": "The viewer's Inbox or Sent, with the unread count",
+    "parameters": [
+     {
+      "name": "folder",
+      "in": "query",
+      "required": false,
+      "description": "inbox (default) or sent",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "data": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Message"
+           }
+          },
+          "folder": {
+           "type": "string",
+           "description": "inbox or sent"
+          },
+          "unread": {
+           "type": "integer",
+           "description": "Unread messages in the viewer's Inbox"
+          },
+          "has_accounts": {
+           "type": "boolean",
+           "description": "Whether the viewer has a personal mail account connected"
+          }
+         },
+         "required": [
+          "data",
+          "folder",
+          "unread",
+          "has_accounts"
+         ]
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/api/messages/{id}": {
+   "get": {
+    "operationId": "getEmail",
+    "summary": "One email with its attachments and the matter it is filed to",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Message id"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "message": {
+           "$ref": "#/components/schemas/Message"
+          },
+          "parts": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Part"
+           }
+          },
+          "matter": {
+           "type": "string",
+           "description": "The matter's number and name, when filed and readable"
+          }
+         },
+         "required": [
+          "message",
+          "parts",
+          "matter"
+         ]
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/api/messages/{id}/read": {
+   "post": {
+    "operationId": "markEmailRead",
+    "summary": "Mark an email read or unread",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Message id"
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "read": {
+          "type": "boolean",
+          "description": "true marks it read, false marks it unread"
+         }
+        },
+        "required": [
+         "read"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "unread": {
+           "type": "boolean"
+          }
+         },
+         "required": [
+          "id",
+          "unread"
+         ]
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/api/search": {
+   "get": {
+    "operationId": "searchEmail",
+    "summary": "Search email by subject, sender, recipient and text",
+    "description": "Answers at most 25 messages: filed mail only when the viewer may read its matter, personal mail only to its owner, and firm queue rows only to staff.",
+    "parameters": [
+     {
+      "name": "q",
+      "in": "query",
+      "required": true,
+      "description": "Words to find",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "data": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Message"
+           }
+          }
+         },
+         "required": [
+          "data"
+         ]
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/api/compose": {
+   "get": {
+    "operationId": "getComposeDraft",
+    "summary": "Start a new email, reply or forward the way the compose screen does",
+    "description": "Fills in nothing it sends. Change what you need and pass the draft to sendEmail with its idempotency_key.",
+    "parameters": [
+     {
+      "name": "matter_id",
+      "in": "query",
+      "required": false,
+      "description": "Core matter id: fills in the client's address and lists the matter's files to attach",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "reply_to",
+      "in": "query",
+      "required": false,
+      "description": "Message id to reply to or forward",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "kind",
+      "in": "query",
+      "required": false,
+      "description": "reply (default) or forward, with reply_to",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "all",
+      "in": "query",
+      "required": false,
+      "description": "Any value replies to all, with reply_to",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ComposeDraft"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/api/send": {
+   "post": {
+    "operationId": "sendEmail",
+    "summary": "Send a quick email, reply or forward",
+    "parameters": [
+     {
+      "name": "Idempotency-Key",
+      "in": "header",
+      "required": false,
+      "description": "Repeats with the same key send once",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "kind": {
+          "type": "string",
+          "description": "quick (default), reply or forward"
+         },
+         "account_id": {
+          "type": "string",
+          "description": "Mail account to send from; empty picks one"
+         },
+         "to": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          },
+          "description": "Recipient addresses"
+         },
+         "cc": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         },
+         "bcc": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         },
+         "subject": {
+          "type": "string"
+         },
+         "body": {
+          "type": "string",
+          "description": "Plain text"
+         },
+         "matter_id": {
+          "type": "string",
+          "description": "Core matter id: files the sent email there"
+         },
+         "file_ids": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          },
+          "description": "Core file ids on the matter to attach"
+         },
+         "reply_to": {
+          "type": "string",
+          "description": "Message id answered or forwarded"
+         },
+         "idempotency_key": {
+          "type": "string",
+          "description": "Same as the Idempotency-Key header"
+         }
+        },
+        "required": [
+         "to",
+         "body"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SendResult"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/api/accounts": {
+   "get": {
+    "operationId": "listMailAccounts",
+    "summary": "Mail accounts the viewer manages, and the firm's IMAP and SMTP servers",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "data": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Account"
+           }
+          },
+          "mail_servers": {
+           "$ref": "#/components/schemas/MailServers"
+          }
+         },
+         "required": [
+          "data",
+          "mail_servers"
+         ]
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   },
+   "post": {
+    "operationId": "connectImapAccount",
+    "summary": "Connect an IMAP/SMTP mail account",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "role": {
+          "type": "string",
+          "description": "personal, filing or court; only an admin connects filing and court accounts"
+         },
+         "address": {
+          "type": "string",
+          "description": "Email address"
+         },
+         "label": {
+          "type": "string"
+         },
+         "owner_user_id": {
+          "type": "string",
+          "description": "Who a personal account belongs to; default the viewer, and only an admin names someone else"
+         },
+         "imap_host": {
+          "type": "string",
+          "description": "Default the firm's IMAP server; no other is allowed"
+         },
+         "imap_port": {
+          "type": "integer"
+         },
+         "imap_security": {
+          "type": "string",
+          "description": "tls or starttls"
+         },
+         "smtp_host": {
+          "type": "string",
+          "description": "Default the firm's SMTP server; no other is allowed"
+         },
+         "smtp_port": {
+          "type": "integer"
+         },
+         "smtp_security": {
+          "type": "string",
+          "description": "tls or starttls"
+         },
+         "login": {
+          "type": "string"
+         },
+         "password": {
+          "type": "string",
+          "description": "Stored in the core's sealed store, never returned"
+         }
+        },
+        "required": [
+         "role",
+         "address",
+         "login",
+         "password"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Account"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/api/accounts/{id}": {
+   "get": {
+    "operationId": "getMailAccount",
+    "summary": "One mail account the viewer manages",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Mail account id"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Account"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/api/accounts/{id}/pause": {
+   "post": {
+    "operationId": "pauseMailAccount",
+    "summary": "Pause a mail account's sync",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Mail account id"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Account"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/api/accounts/{id}/resume": {
+   "post": {
+    "operationId": "resumeMailAccount",
+    "summary": "Resume a paused mail account",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Mail account id"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Account"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/api/accounts/{id}/sync": {
+   "post": {
+    "operationId": "syncMailAccount",
+    "summary": "Sync a mail account now",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Mail account id"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Account"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/api/accounts/{id}/default-send": {
+   "post": {
+    "operationId": "setDefaultSendAccount",
+    "summary": "Make an account the firm's default send account (admin)",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Mail account id"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Account"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/api/accounts/{id}/system-mail": {
+   "post": {
+    "operationId": "setSystemMailAccount",
+    "summary": "Make an account the one that sends the firm's system mail (admin)",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Mail account id"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Account"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/api/accounts/{id}/remove": {
+   "post": {
+    "operationId": "removeMailAccount",
+    "summary": "Remove a mail account and its stored sign-in",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Mail account id"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Account"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/api/accounts/{id}/edit": {
+   "post": {
+    "operationId": "editMailAccount",
+    "summary": "Change a mail account's label and filing options",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Mail account id"
+     }
+    ],
+    "requestBody": {
+     "required": false,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "label": {
+          "type": "string"
+         },
+         "after_file": {
+          "type": "string",
+          "description": "What happens at the provider after filing: label, delete or move"
+         },
+         "can_send": {
+          "type": "boolean"
+         },
+         "plus_addressing": {
+          "type": "boolean"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Account"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/api/oauth/start": {
+   "post": {
+    "operationId": "startMailAccountSignIn",
+    "summary": "Start a Gmail or Microsoft sign-in for a new or existing account",
+    "description": "Answers the consent page's address. A person must open it in a browser and allow access; the account is connected when the provider sends them back.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "provider": {
+          "type": "string",
+          "description": "gmail or microsoft"
+         },
+         "role": {
+          "type": "string",
+          "description": "personal, filing or court"
+         },
+         "label": {
+          "type": "string"
+         },
+         "owner_user_id": {
+          "type": "string"
+         },
+         "address": {
+          "type": "string",
+          "description": "Hint for the provider's sign-in page"
+         },
+         "account_id": {
+          "type": "string",
+          "description": "Reconnect this existing account instead"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "url": {
+           "type": "string",
+           "description": "The provider's consent page"
+          }
+         },
+         "required": [
+          "url"
+         ]
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/api/prefs": {
+   "get": {
+    "operationId": "getEmailPrefs",
+    "summary": "The viewer's email notices and signature",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Prefs"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   },
+   "post": {
+    "operationId": "saveEmailPrefs",
+    "summary": "Save the viewer's email notices and signature",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "notify_unfiled": {
+          "type": "boolean",
+          "description": "Tell the viewer about every new unfiled email"
+         },
+         "signature_text": {
+          "type": "string",
+          "description": "Added under a new email"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Prefs"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/api/outlook-addin/manifest.xml": {
+   "get": {
+    "operationId": "getOutlookAddinManifest",
+    "summary": "The firm's Outlook add-in manifest (admin)",
+    "description": "Deploy it to the firm's Microsoft 365 tenant, or sideload it in Outlook.",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/xml": {
+        "schema": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/api/status": {
+   "get": {
+    "operationId": "getEmailStatus",
+    "summary": "Which optional parts of the module are available",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "system_mail": {
+           "$ref": "#/components/schemas/Available"
+          },
+          "court_ai_pick": {
+           "$ref": "#/components/schemas/Available"
+          },
+          "outlook_addin": {
+           "$ref": "#/components/schemas/Available"
+          }
+         }
+        }
+       }
+      }
+     },
+     "503": {
+      "description": "The core can't be reached",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "status": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     }
+    },
+    "security": []
+   }
+  },
+  "/badge/unfiled": {
+   "get": {
+    "operationId": "countUnfiledEmail",
+    "summary": "How many unfiled emails the viewer may act on (the sidebar count)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "count": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "count"
+         ]
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/addin/api/ping": {
+   "get": {
+    "operationId": "addinPing",
+    "summary": "Who the Outlook add-in is signed in as",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "user_id": {
+           "type": "string"
+          },
+          "roles": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    },
+    "security": [
+     {
+      "deviceGrant": []
+     }
+    ]
+   }
+  },
+  "/addin/api/suggest": {
+   "post": {
+    "operationId": "addinSuggest",
+    "summary": "Suggest the matter for a message's addresses",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "from": {
+          "type": "string"
+         },
+         "to": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         },
+         "cc": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         },
+         "subject": {
+          "type": "string"
+         },
+         "internet_message_id": {
+          "type": "string"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {}
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    },
+    "security": [
+     {
+      "deviceGrant": []
+     }
+    ]
+   }
+  },
+  "/addin/api/matters": {
+   "get": {
+    "operationId": "addinSearchMatters",
+    "summary": "Matter search for the Outlook add-in",
+    "parameters": [
+     {
+      "name": "q",
+      "in": "query",
+      "required": false,
+      "description": "Matter name, number or client",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "data": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {}
+           }
+          }
+         },
+         "required": [
+          "data"
+         ]
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    },
+    "security": [
+     {
+      "deviceGrant": []
+     }
+    ]
+   }
+  },
+  "/addin/api/contacts": {
+   "get": {
+    "operationId": "addinSearchContacts",
+    "summary": "Contact search for the Outlook add-in",
+    "parameters": [
+     {
+      "name": "q",
+      "in": "query",
+      "required": false,
+      "description": "Name or address",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "data": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {}
+           }
+          }
+         },
+         "required": [
+          "data"
+         ]
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    },
+    "security": [
+     {
+      "deviceGrant": []
+     }
+    ]
+   }
+  },
+  "/addin/api/file": {
+   "post": {
+    "operationId": "addinFileEmail",
+    "summary": "File the message open in Outlook",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "matter_id": {
+          "type": "string"
+         },
+         "raw_base64": {
+          "type": "string",
+          "description": "The whole message, base64"
+         },
+         "attorney_only": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "matter_id",
+         "raw_base64"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Filing"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    },
+    "security": [
+     {
+      "deviceGrant": []
+     }
+    ]
+   }
+  },
+  "/addin/api/plus-address": {
+   "get": {
+    "operationId": "addinPlusAddress",
+    "summary": "The filing plus address for a matter",
+    "parameters": [
+     {
+      "name": "matter_id",
+      "in": "query",
+      "required": true,
+      "description": "Core matter id",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "address": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    },
+    "security": [
+     {
+      "deviceGrant": []
+     }
+    ]
+   }
+  },
+  "/events": {
+   "post": {
+    "operationId": "receiveCoreEvent",
+    "summary": "The core's signed event webhook (the core calls it, not a bot)",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {}
+       }
+      }
+     }
+    },
+    "responses": {
+     "204": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    },
+    "security": [
+     {
+      "signature": []
+     }
+    ]
+   }
+  },
+  "/system-mail": {
+   "post": {
+    "operationId": "receiveSystemMail",
+    "summary": "The core's signed system mail (the core calls it, not a bot)",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {}
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SendResult"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    },
+    "security": [
+     {
+      "signature": []
+     }
+    ]
+   }
+  }
+ },
+ "components": {
+  "securitySchemes": {
+   "contextToken": {
+    "type": "apiKey",
+    "in": "header",
+    "name": "X-Togavsu-Context-Token",
+    "description": "The context token from POST /api/v1/modules/email/context-tokens, or the one the core hands each frame"
+   },
+   "deviceGrant": {
+    "type": "apiKey",
+    "in": "header",
+    "name": "X-Togavsu-Device-Grant",
+    "description": "The Outlook add-in's device grant (CORE-28)"
+   },
+   "signature": {
+    "type": "apiKey",
+    "in": "header",
+    "name": "X-Togavsu-Signature",
+    "description": "The core's webhook signature"
+   }
+  },
+  "responses": {
+   "Error": {
+    "description": "Refused",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Error"
+      }
+     }
+    }
+   }
+  },
+  "schemas": {
+   "Error": {
+    "type": "object",
+    "properties": {
+     "type": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "status": {
+      "type": "integer"
+     },
+     "code": {
+      "type": "string",
+      "description": "Problem code, such as not_found, forbidden, validation_failed or unauthenticated"
+     },
+     "detail": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "code",
+     "detail"
+    ]
+   },
+   "Suggestion": {
+    "type": "object",
+    "properties": {
+     "matter_id": {
+      "type": "string"
+     },
+     "number": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "status": {
+      "type": "string"
+     },
+     "via": {
+      "type": "string",
+      "description": "Why it matched"
+     }
+    }
+   },
+   "QueueRow": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "Message id"
+     },
+     "account": {
+      "type": "string",
+      "description": "Account address"
+     },
+     "account_id": {
+      "type": "string"
+     },
+     "from": {
+      "type": "string"
+     },
+     "subject": {
+      "type": "string"
+     },
+     "received_at": {
+      "type": "integer",
+      "description": "Unix milliseconds"
+     },
+     "attachment_count": {
+      "type": "integer"
+     },
+     "reason": {
+      "type": "string",
+      "description": "Why the module did not file it"
+     },
+     "error": {
+      "type": "string"
+     },
+     "status": {
+      "type": "string",
+      "description": "unfiled, deferred or error"
+     },
+     "suggestions": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Suggestion"
+      }
+     },
+     "file_without_attachments": {
+      "type": "boolean",
+      "description": "The raw message is gone; file it without attachments"
+     }
+    }
+   },
+   "Message": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "account_id": {
+      "type": "string"
+     },
+     "account_address": {
+      "type": "string"
+     },
+     "account_role": {
+      "type": "string",
+      "description": "personal, filing or court"
+     },
+     "rfc_message_id": {
+      "type": "string"
+     },
+     "thread_key": {
+      "type": "string"
+     },
+     "direction": {
+      "type": "string",
+      "description": "in or out"
+     },
+     "from_header": {
+      "type": "string"
+     },
+     "from_addr": {
+      "type": "string"
+     },
+     "to_addrs": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "cc_addrs": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "subject": {
+      "type": "string"
+     },
+     "sent_at": {
+      "type": [
+       "integer",
+       "null"
+      ],
+      "description": "Unix milliseconds"
+     },
+     "received_at": {
+      "type": "integer",
+      "description": "Unix milliseconds"
+     },
+     "snippet": {
+      "type": "string"
+     },
+     "body_text": {
+      "type": "string"
+     },
+     "body_html": {
+      "type": "string",
+      "description": "Raw HTML; render it only sanitized"
+     },
+     "unread": {
+      "type": "boolean"
+     },
+     "status": {
+      "type": "string",
+      "description": "unfiled, deferred, error, filed, dismissed or sent"
+     },
+     "match_reason": {
+      "type": "string"
+     },
+     "error": {
+      "type": "string"
+     },
+     "folder_kind": {
+      "type": "string"
+     }
+    }
+   },
+   "Part": {
+    "type": "object",
+    "properties": {
+     "part_index": {
+      "type": "integer"
+     },
+     "filename": {
+      "type": "string"
+     },
+     "media_type": {
+      "type": "string"
+     },
+     "size_bytes": {
+      "type": "integer"
+     },
+     "sha256": {
+      "type": "string"
+     },
+     "inline": {
+      "type": "boolean"
+     },
+     "content_id": {
+      "type": "string"
+     },
+     "file_id": {
+      "type": "string",
+      "description": "Core file id once filed"
+     }
+    }
+   },
+   "Filing": {
+    "type": "object",
+    "properties": {
+     "message_id": {
+      "type": "string"
+     },
+     "matter_id": {
+      "type": "string"
+     },
+     "rfc_message_id": {
+      "type": "string"
+     },
+     "note_id": {
+      "type": "string",
+      "description": "Core note id"
+     },
+     "html_file_id": {
+      "type": "string",
+      "description": "Core file id of the saved email"
+     },
+     "filed_by": {
+      "type": "string"
+     },
+     "how": {
+      "type": "string",
+      "description": "queue, rule, addin, plus or sent"
+     },
+     "attorney_only": {
+      "type": "boolean"
+     },
+     "filed_at": {
+      "type": "integer",
+      "description": "Unix milliseconds"
+     },
+     "subject": {
+      "type": "string"
+     },
+     "from_addr": {
+      "type": "string"
+     },
+     "direction": {
+      "type": "string"
+     },
+     "thread_key": {
+      "type": "string"
+     },
+     "sent_at": {
+      "type": [
+       "integer",
+       "null"
+      ]
+     }
+    }
+   },
+   "Thread": {
+    "type": "object",
+    "properties": {
+     "thread_key": {
+      "type": "string"
+     },
+     "subject": {
+      "type": "string"
+     },
+     "filings": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Filing"
+      }
+     },
+     "last_mail_at": {
+      "type": "integer",
+      "description": "Unix milliseconds"
+     }
+    }
+   },
+   "Matter": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "number": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "status": {
+      "type": "string"
+     },
+     "case_number": {
+      "type": "string"
+     }
+    }
+   },
+   "File": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "matter_id": {
+      "type": "string"
+     },
+     "attorney_only": {
+      "type": "boolean"
+     }
+    }
+   },
+   "Account": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "provider": {
+      "type": "string",
+      "description": "gmail, microsoft or imap"
+     },
+     "role": {
+      "type": "string",
+      "description": "personal, filing or court"
+     },
+     "address": {
+      "type": "string"
+     },
+     "label": {
+      "type": "string"
+     },
+     "owner_user_id": {
+      "type": "string"
+     },
+     "imap_host": {
+      "type": "string"
+     },
+     "imap_port": {
+      "type": "integer"
+     },
+     "imap_security": {
+      "type": "string"
+     },
+     "smtp_host": {
+      "type": "string"
+     },
+     "smtp_port": {
+      "type": "integer"
+     },
+     "smtp_security": {
+      "type": "string"
+     },
+     "login": {
+      "type": "string"
+     },
+     "can_send": {
+      "type": "boolean"
+     },
+     "default_send": {
+      "type": "boolean"
+     },
+     "system_mail": {
+      "type": "boolean"
+     },
+     "plus_addressing": {
+      "type": "boolean"
+     },
+     "after_file": {
+      "type": "string"
+     },
+     "status": {
+      "type": "string",
+      "description": "connected, paused, needs_reauth, error or removed"
+     },
+     "last_sync_at": {
+      "type": [
+       "integer",
+       "null"
+      ]
+     },
+     "last_error": {
+      "type": "string"
+     }
+    }
+   },
+   "MailServer": {
+    "type": "object",
+    "properties": {
+     "host": {
+      "type": "string"
+     },
+     "port": {
+      "type": "integer"
+     },
+     "security": {
+      "type": "string",
+      "description": "tls or starttls"
+     }
+    }
+   },
+   "MailServers": {
+    "type": "object",
+    "properties": {
+     "imap": {
+      "$ref": "#/components/schemas/MailServer"
+     },
+     "smtp": {
+      "$ref": "#/components/schemas/MailServer"
+     },
+     "problem": {
+      "type": "string",
+      "description": "Why an IMAP/SMTP account can't connect now"
+     }
+    }
+   },
+   "Prefs": {
+    "type": "object",
+    "properties": {
+     "user_id": {
+      "type": "string"
+     },
+     "notify_unfiled": {
+      "type": "boolean"
+     },
+     "signature_text": {
+      "type": "string"
+     }
+    }
+   },
+   "ComposeDraft": {
+    "type": "object",
+    "properties": {
+     "kind": {
+      "type": "string",
+      "description": "quick, reply or forward"
+     },
+     "reply_to": {
+      "type": "string",
+      "description": "Message id answered or forwarded"
+     },
+     "to": {
+      "type": "string",
+      "description": "Comma separated"
+     },
+     "cc": {
+      "type": "string",
+      "description": "Comma separated"
+     },
+     "subject": {
+      "type": "string"
+     },
+     "body": {
+      "type": "string",
+      "description": "With the quoted message or the viewer's signature"
+     },
+     "matter": {
+      "$ref": "#/components/schemas/Matter"
+     },
+     "files": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/File"
+      },
+      "description": "The matter's files that may be attached"
+     },
+     "accounts": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Account"
+      },
+      "description": "Accounts the viewer may send from"
+     },
+     "idempotency_key": {
+      "type": "string",
+      "description": "Pass it to sendEmail"
+     }
+    }
+   },
+   "SendResult": {
+    "type": "object",
+    "properties": {
+     "status": {
+      "type": "string"
+     },
+     "recorded": {
+      "type": "boolean"
+     },
+     "outbound_id": {
+      "type": "string"
+     },
+     "provider_message_id": {
+      "type": "string"
+     },
+     "message_id": {
+      "type": "string"
+     },
+     "account_id": {
+      "type": "string"
+     },
+     "error": {
+      "type": "string"
+     }
+    }
+   },
+   "Available": {
+    "type": "object",
+    "properties": {
+     "available": {
+      "type": "boolean"
+     },
+     "reason": {
+      "type": "string"
+     }
+    }
+   }
+  }
+ }
+}
