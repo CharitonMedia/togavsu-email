@@ -233,23 +233,23 @@ network:
     required: false
   - host_setting: imap_host
     port: 993
-    reason: Read mail from the firm's own mail server over TLS.
+    reason: Read mail from the firm's mail server over TLS.
     required: false
   - host_setting: imap_host
     port: 143
-    reason: Read mail from the firm's own mail server with STARTTLS.
+    reason: Read mail from the firm's mail server with STARTTLS.
     required: false
   - host_setting: smtp_host
     port: 587
-    reason: Send mail through the firm's own mail server on the submission port.
+    reason: Send mail through the firm's mail server on the submission port.
     required: false
   - host_setting: smtp_host
     port: 465
-    reason: Send mail through the firm's own mail server over TLS.
+    reason: Send mail through the firm's mail server over TLS.
     required: false
   - host_setting: smtp_host
     port: 25
-    reason: Send mail through the firm's own mail server on the standard mail port.
+    reason: Send mail through the firm's mail server on the standard mail port.
     required: false
 help:
   heading: Email
@@ -262,7 +262,7 @@ help:
         The Email module connects the mail your firm already uses (Gmail, Microsoft 365,
         Outlook.com, or any IMAP/SMTP server) and files it to matters.
 
-        - **Mail** (sidebar, Communications > Mail) shows your own Inbox and Sent folders.
+        - **Mail** (sidebar, Communications > Mail) shows your Inbox and Sent folders.
           Open a message to reply, reply all, forward, file it to a matter, or mark it read.
         - **Unfiled email** (sidebar, Communications > Unfiled email) lists the mail the
           module could not place on its own. The count beside it is what is waiting for you.
@@ -274,7 +274,7 @@ help:
           thread, and the **Recent mail** panel shows the five newest.
 
         A filed message lands on the matter as an HTML copy with its links kept. Its
-        attachments become their own files, linked to it, and one note records the filing.
+        attachments become separate files, linked to it, and one note records the filing.
         Doc Tender then names and folders those files like any other arriving file.
     - id: accounts
       title: Connecting mail accounts
@@ -283,11 +283,11 @@ help:
       body: |
         Open **Communications > Mail**, then the **Mail accounts** tab.
 
-        - **Connect Gmail** or **Connect Microsoft** opens the provider's sign-in page in its
-          own window. Sign in and allow access. The window closes and the account shows as
+        - **Connect Gmail** or **Connect Microsoft** opens the provider's sign-in page in a
+          new window. Sign in and allow access. The window closes and the account shows as
           Connected. The admin enters the firm's Google and Microsoft app keys first, under
           **Administrative > Modules and marketplace**, on the Email card's **Settings**.
-        - **Connect IMAP/SMTP** uses the firm's own mail server. The admin enters it first in
+        - **Connect IMAP/SMTP** uses the firm's mail server. The admin enters it first in
           the **IMAP server** and **SMTP server** settings on the Email card under
           **Administrative > Modules and marketplace** (a name or address such as mail.firm.com or
           192.168.1.10, optionally with its port). Each account then takes its port,
@@ -357,7 +357,7 @@ help:
 
         Enter To, and optionally Cc and Bcc, a subject, and the message. Pick a matter to
         file the sent copy there, and attach files from that matter (20 MB in all). The
-        message is sent from your own account, or the firm's default sending account.
+        message is sent from your account, or the firm's default sending account.
         A message with no valid To address or no text is not sent.
     - id: outlook
       title: The Outlook add-in
@@ -374,8 +374,71 @@ help:
       title: Sending system mail through the firm's mail
       keywords: [system mail, smtp, routing]
       body: |
-        Togavsu's own mail (password resets, notices, and invoices) normally goes by the SMTP
+        Mail from Togavsu itself (password resets, notices, and invoices) normally goes by the SMTP
         settings on the admin page. To send it through a connected account instead, mark
         one account **System mail** on the Mail accounts tab, then turn on **Send Through
         Email Module** on **Administrative > Notifications and mail**. If that account loses
         its connection, Togavsu sends by SMTP again, as long as the SMTP settings are filled in.
+    - id: agents
+      title: Agent endpoints
+      keywords: [api, agent, openapi]
+      covers: []
+      body: |
+        The module's JSON API is served under `/m/email/api/`, with `/m/email/badge/unfiled`
+        for the sidebar count and `/m/email/addin/api/` for the Outlook add-in. Most calls
+        carry a context token from `POST /api/v1/modules/email/context-tokens`; the add-in
+        calls use a device grant, `/events` and `/system-mail` carry the core's signature,
+        and `/api/status` needs no token. The OpenAPI document is at
+        `/m/email/api/openapi.json`.
+
+        To get a context token, post `{}` to `POST /api/v1/modules/email/context-tokens` with a
+        signed-in user's bearer token (scope `modules:read`), then send the returned `token` in
+        the `X-Togavsu-Context-Token` header.
+
+        Reads: GET `/api/queue`, `/api/queue/{id}`, `/api/matters`,
+        `/api/matters/{id}/mail`, `/api/inbox`, `/api/messages/{id}`, `/api/search`,
+        `/api/compose`, `/api/accounts`, `/api/accounts/{id}`, `/api/prefs`,
+        `/api/outlook-addin/manifest.xml`, `/api/status`, `/badge/unfiled`,
+        `/addin/api/ping`, `/addin/api/matters`, `/addin/api/contacts` and
+        `/addin/api/plus-address`.
+
+        Actions: POST `/api/queue/{id}/file`, `/api/queue/{id}/defer`,
+        `/api/queue/{id}/restore`, `/api/queue/{id}/dismiss`, `/api/queue/{id}/retry`,
+        `/api/queue/defer-all`, `/api/messages/{id}/read`, `/api/send`, `/api/accounts`,
+        `/api/accounts/{id}/pause`, `/api/accounts/{id}/resume`, `/api/accounts/{id}/sync`,
+        `/api/accounts/{id}/default-send`, `/api/accounts/{id}/system-mail`,
+        `/api/accounts/{id}/remove`, `/api/accounts/{id}/edit`, `/api/oauth/start`,
+        `/api/prefs`, `/addin/api/suggest`, `/addin/api/file`, `/events` and
+        `/system-mail`.
+
+        - Filing needs `matter_id`. Only attorneys and admins may set `attorney_only`. If
+          the message is gone from the mailbox, a 409 names `message_not_in_mailbox`; send
+          `without_attachments` true to file the saved message body without its attachments.
+        - Dismissing needs a `reason`. A filing account removes the message at the provider:
+          Gmail moves it to Trash, Microsoft to Deleted Items, and an IMAP server deletes it
+          for good. A court account marks it read, and a personal account leaves it. Nothing
+          changes at the provider when the account is paused or the message has no copy there.
+        - Defer all defers the unfiled and error rows that match the filter, which can be more
+          than the 500 rows a queue list shows; rows already deferred are skipped. It needs
+          `confirm_count` to match the full count of matching rows. A 409 returns the current
+          count; check the filter again before sending it.
+        - Firm and court queue rows are for admins, attorneys and staff, and personal queue
+          rows only for the person the mailbox belongs to. Account reads cover the accounts
+          the viewer may manage. Matter search is for staff.
+        - Search is for staff and answers at most 25 messages. Filed mail is returned only
+          when the viewer may read the matter, and attorney-only filed mail only to attorneys
+          and admins. Unfiled personal mail goes only to the person it belongs to, and firm
+          queue rows to staff.
+        - Send needs `to` and `body`. Keys belong to the person sending. Once a send is
+          recorded, a repeat by the same person with the same `Idempotency-Key` that passes
+          the same checks returns that send and mails nothing new.
+        - Compose returns a draft and sends nothing. Pass its `idempotency_key` to send.
+        - Only an admin may connect filing and court accounts, name someone else as the
+          person a personal account belongs to, set the default send account, set the
+          system mail account, or download the add-in manifest. IMAP and SMTP hosts must be
+          the firm's servers, and a password is stored sealed and never returned.
+        - A Gmail or Microsoft sign-in answers a provider URL. A person must open it in a
+          browser and allow access.
+        - Outlook add-in calls use a device grant. `/events` and `/system-mail` are for the
+          core, not a bot.
+        - Render message `body_html` only sanitized.
