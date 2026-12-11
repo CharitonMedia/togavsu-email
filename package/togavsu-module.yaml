@@ -233,23 +233,23 @@ network:
     required: false
   - host_setting: imap_host
     port: 993
-    reason: Read mail from the firm's own mail server over TLS.
+    reason: Read mail from the firm's mail server over TLS.
     required: false
   - host_setting: imap_host
     port: 143
-    reason: Read mail from the firm's own mail server with STARTTLS.
+    reason: Read mail from the firm's mail server with STARTTLS.
     required: false
   - host_setting: smtp_host
     port: 587
-    reason: Send mail through the firm's own mail server on the submission port.
+    reason: Send mail through the firm's mail server on the submission port.
     required: false
   - host_setting: smtp_host
     port: 465
-    reason: Send mail through the firm's own mail server over TLS.
+    reason: Send mail through the firm's mail server over TLS.
     required: false
   - host_setting: smtp_host
     port: 25
-    reason: Send mail through the firm's own mail server on the standard mail port.
+    reason: Send mail through the firm's mail server on the standard mail port.
     required: false
 help:
   heading: Email
@@ -262,7 +262,7 @@ help:
         The Email module connects the mail your firm already uses (Gmail, Microsoft 365,
         Outlook.com, or any IMAP/SMTP server) and files it to matters.
 
-        - **Mail** (sidebar, Communications > Mail) shows your own Inbox and Sent folders.
+        - **Mail** (sidebar, Communications > Mail) shows your Inbox and Sent folders.
           Open a message to reply, reply all, forward, file it to a matter, or mark it read.
         - **Unfiled email** (sidebar, Communications > Unfiled email) lists the mail the
           module could not place on its own. The count beside it is what is waiting for you.
@@ -274,7 +274,7 @@ help:
           thread, and the **Recent mail** panel shows the five newest.
 
         A filed message lands on the matter as an HTML copy with its links kept. Its
-        attachments become their own files, linked to it, and one note records the filing.
+        attachments become separate files, linked to it, and one note records the filing.
         Doc Tender then names and folders those files like any other arriving file.
     - id: accounts
       title: Connecting mail accounts
@@ -283,11 +283,11 @@ help:
       body: |
         Open **Communications > Mail**, then the **Mail accounts** tab.
 
-        - **Connect Gmail** or **Connect Microsoft** opens the provider's sign-in page in its
-          own window. Sign in and allow access. The window closes and the account shows as
+        - **Connect Gmail** or **Connect Microsoft** opens the provider's sign-in page in a
+          new window. Sign in and allow access. The window closes and the account shows as
           Connected. The admin enters the firm's Google and Microsoft app keys first, under
           **Administrative > Modules and marketplace**, on the Email card's **Settings**.
-        - **Connect IMAP/SMTP** uses the firm's own mail server. The admin enters it first in
+        - **Connect IMAP/SMTP** uses the firm's mail server. The admin enters it first in
           the **IMAP server** and **SMTP server** settings on the Email card under
           **Administrative > Modules and marketplace** (a name or address such as mail.firm.com or
           192.168.1.10, optionally with its port). Each account then takes its port,
@@ -357,7 +357,7 @@ help:
 
         Enter To, and optionally Cc and Bcc, a subject, and the message. Pick a matter to
         file the sent copy there, and attach files from that matter (20 MB in all). The
-        message is sent from your own account, or the firm's default sending account.
+        message is sent from your account, or the firm's default sending account.
         A message with no valid To address or no text is not sent.
     - id: outlook
       title: The Outlook add-in
@@ -374,7 +374,7 @@ help:
       title: Sending system mail through the firm's mail
       keywords: [system mail, smtp, routing]
       body: |
-        Togavsu's own mail (password resets, notices, and invoices) normally goes by the SMTP
+        Mail from Togavsu itself (password resets, notices, and invoices) normally goes by the SMTP
         settings on the admin page. To send it through a connected account instead, mark
         one account **System mail** on the Mail accounts tab, then turn on **Send Through
         Email Module** on **Administrative > Notifications and mail**. If that account loses
