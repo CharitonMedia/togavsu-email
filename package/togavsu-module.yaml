@@ -415,21 +415,24 @@ help:
           the message is gone from the mailbox, a 409 names `message_not_in_mailbox`; send
           `without_attachments` true to file the saved message body without its attachments.
           The filing note then lists the attachments that were left out.
-        - Dismissing needs a `reason`. A filing account moves the message to the provider's
-          trash (Trash in Gmail, Deleted Items in Microsoft), a court account marks it read,
-          and a personal account leaves it. Nothing changes at the provider when the account
-          is paused or the message has no copy there.
-        - Defer all acts on every row that matches the filter, which can be more than the 500
-          rows a queue list shows. It needs `confirm_count` to match that full count. A 409
-          returns the current count; check the filter again before sending it.
-        - Queue and account reads follow the viewer's mailbox role. Matter search is for
-          staff.
+        - Dismissing needs a `reason`. A filing account removes the message at the provider:
+          Gmail moves it to Trash, Microsoft to Deleted Items, and an IMAP server deletes it
+          for good. A court account marks it read, and a personal account leaves it. Nothing
+          changes at the provider when the account is paused or the message has no copy there.
+        - Defer all defers the unfiled and error rows that match the filter, which can be more
+          than the 500 rows a queue list shows; rows already deferred are skipped. It needs
+          `confirm_count` to match the full count of matching rows. A 409 returns the current
+          count; check the filter again before sending it.
+        - Firm and court queue rows are for admins, attorneys and staff, and personal queue
+          rows only for the person the mailbox belongs to. Account reads cover the accounts
+          the viewer may manage. Matter search is for staff.
         - Search is for staff and answers at most 25 messages. Filed mail is returned only
           when the viewer may read the matter, and attorney-only filed mail only to attorneys
           and admins. Unfiled personal mail goes only to the person it belongs to, and firm
           queue rows to staff.
-        - Send needs `to` and `body`. A repeat with the same `Idempotency-Key` after the first
-          send is recorded returns that send and mails nothing new.
+        - Send needs `to` and `body`. Once a send is recorded, a repeat with the same
+          `Idempotency-Key` that passes the same checks returns that send and mails nothing
+          new.
         - Compose returns a draft and sends nothing. Pass its `idempotency_key` to send.
         - Only an admin may connect filing and court accounts, name someone else as the
           person a personal account belongs to, set the default send account, set the
