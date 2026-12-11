@@ -379,3 +379,58 @@ help:
         one account **System mail** on the Mail accounts tab, then turn on **Send Through
         Email Module** on **Administrative > Notifications and mail**. If that account loses
         its connection, Togavsu sends by SMTP again, as long as the SMTP settings are filled in.
+    - id: agents
+      title: Agent endpoints
+      keywords: [api, agent, openapi]
+      covers: []
+      body: |
+        The module's JSON API is served under `/m/email/api/`, with `/m/email/badge/unfiled`
+        for the sidebar count and `/m/email/addin/api/` for the Outlook add-in. Most calls
+        carry a context token from `POST /api/v1/modules/email/context-tokens`; the add-in
+        calls use a device grant, `/events` and `/system-mail` carry the core's signature,
+        and `/api/status` needs no token. The OpenAPI document is at
+        `/m/email/api/openapi.json`.
+
+        To get a context token, post `{}` to `POST /api/v1/modules/email/context-tokens` with a
+        signed-in user's bearer token (scope `modules:read`), then send the returned `token` in
+        the `X-Togavsu-Context-Token` header.
+
+        Reads: GET `/api/queue`, `/api/queue/{id}`, `/api/matters`,
+        `/api/matters/{id}/mail`, `/api/inbox`, `/api/messages/{id}`, `/api/search`,
+        `/api/compose`, `/api/accounts`, `/api/accounts/{id}`, `/api/prefs`,
+        `/api/outlook-addin/manifest.xml`, `/api/status`, `/badge/unfiled`,
+        `/addin/api/ping`, `/addin/api/matters`, `/addin/api/contacts` and
+        `/addin/api/plus-address`.
+
+        Actions: POST `/api/queue/{id}/file`, `/api/queue/{id}/defer`,
+        `/api/queue/{id}/restore`, `/api/queue/{id}/dismiss`, `/api/queue/{id}/retry`,
+        `/api/queue/defer-all`, `/api/messages/{id}/read`, `/api/send`, `/api/accounts`,
+        `/api/accounts/{id}/pause`, `/api/accounts/{id}/resume`, `/api/accounts/{id}/sync`,
+        `/api/accounts/{id}/default-send`, `/api/accounts/{id}/system-mail`,
+        `/api/accounts/{id}/remove`, `/api/accounts/{id}/edit`, `/api/oauth/start`,
+        `/api/prefs`, `/addin/api/suggest`, `/addin/api/file`, `/events` and
+        `/system-mail`.
+
+        - Filing needs `matter_id`. Only attorneys and admins may set `attorney_only`. If
+          the message is gone from the mailbox, a 409 names `message_not_in_mailbox`; send
+          `without_attachments` true to file the saved text alone.
+        - Dismissing needs a `reason`. A filing account deletes the message at the provider,
+          a court account marks it read, and a personal account leaves it.
+        - Defer all needs `confirm_count` to match the rows in view. A 409 returns the count
+          to send.
+        - Queue and account reads return only what the viewer may see or manage. Matter
+          search is for staff.
+        - Search answers at most 25 messages. Filed mail is returned only when the viewer
+          may read the matter, personal mail only to the person it belongs to, and firm
+          queue rows only to staff.
+        - Send needs `to` and `body`. Repeats with the same `Idempotency-Key` send once.
+        - Compose returns a draft and sends nothing. Pass its `idempotency_key` to send.
+        - Only an admin may connect filing and court accounts, name someone else as the
+          person a personal account belongs to, set the default send account, set the
+          system mail account, or download the add-in manifest. IMAP and SMTP hosts must be
+          the firm's servers, and a password is stored sealed and never returned.
+        - A Gmail or Microsoft sign-in answers a provider URL. A person must open it in a
+          browser and allow access.
+        - Outlook add-in calls use a device grant. `/events` and `/system-mail` are for the
+          core, not a bot.
+        - Render message `body_html` only sanitized.
