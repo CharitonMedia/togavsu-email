@@ -414,7 +414,6 @@ help:
         - Filing needs `matter_id`. Only attorneys and admins may set `attorney_only`. If
           the message is gone from the mailbox, a 409 names `message_not_in_mailbox`; send
           `without_attachments` true to file the saved message body without its attachments.
-          The filing note then lists the attachments that were left out.
         - Dismissing needs a `reason`. A filing account removes the message at the provider:
           Gmail moves it to Trash, Microsoft to Deleted Items, and an IMAP server deletes it
           for good. A court account marks it read, and a personal account leaves it. Nothing
@@ -430,9 +429,9 @@ help:
           when the viewer may read the matter, and attorney-only filed mail only to attorneys
           and admins. Unfiled personal mail goes only to the person it belongs to, and firm
           queue rows to staff.
-        - Send needs `to` and `body`. Once a send is recorded, a repeat with the same
-          `Idempotency-Key` that passes the same checks returns that send and mails nothing
-          new.
+        - Send needs `to` and `body`. Keys belong to the person sending. Once a send is
+          recorded, a repeat by the same person with the same `Idempotency-Key` that passes
+          the same checks returns that send and mails nothing new.
         - Compose returns a draft and sends nothing. Pass its `idempotency_key` to send.
         - Only an admin may connect filing and court accounts, name someone else as the
           person a personal account belongs to, set the default send account, set the
