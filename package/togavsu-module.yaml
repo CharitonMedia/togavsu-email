@@ -2,7 +2,7 @@
 # matters. Staff send from a matter too.
 id: email
 name: Email
-version: "1.0.1"
+version: "1.0.2"
 author: Chariton Media
 homepage: https://github.com/CharitonMedia/togavsu-email
 license: Same as Togavsu

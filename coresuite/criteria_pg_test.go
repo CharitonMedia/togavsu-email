@@ -53,7 +53,7 @@ func TestCoreInstallsTheSignedPackage(t *testing.T) {
 	}
 	c.ApproveAll(email.ID)
 	dep := c.Last(email.ID)
-	if dep.Version != "1.0.1" || dep.Secrets["togavsu_api_token"] == "" || dep.Secrets["togavsu_webhook_secret"] == "" || !c.SchemaExists(email.ID) || mod == nil {
+	if dep.Version != "1.0.2" || dep.Secrets["togavsu_api_token"] == "" || dep.Secrets["togavsu_webhook_secret"] == "" || !c.SchemaExists(email.ID) || mod == nil {
 		t.Fatalf("deployment %+v", dep)
 	}
 	ctx := context.Background()
