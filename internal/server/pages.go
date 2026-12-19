@@ -71,7 +71,8 @@ func (s *Server) inboxPage(w http.ResponseWriter, r *http.Request, v Viewer) err
 	if err != nil {
 		return err
 	}
-	return renderFrame(w, r, inboxTpl, map[string]any{"Title": "Mail", "Ctx": v.Token, "Folder": folder, "Rows": rows, "Unread": unread, "HasAccounts": len(own) > 0})
+	return renderFrame(w, r, inboxTpl, map[string]any{"Title": "Mail", "Ctx": v.Token, "Folder": folder, "Rows": rows, "Unread": unread, "HasAccounts": len(own) > 0,
+		"L": s.screen(r, pageInbox)})
 }
 
 func (s *Server) inboxAPI(w http.ResponseWriter, r *http.Request, v Viewer) error {
@@ -108,7 +109,12 @@ func (s *Server) messagePage(w http.ResponseWriter, r *http.Request, v Viewer) e
 	if err != nil {
 		return err
 	}
-	return renderFrame(w, r, messageViewTpl, map[string]any{"Title": m.Subject, "Ctx": v.Token, "M": m, "Matter": matter, "CanAct": mayView(v, m)})
+	var skip []string
+	if !mayView(v, m) {
+		skip = append(skip, "actions")
+	}
+	return renderFrame(w, r, messageViewTpl, map[string]any{"Title": m.Subject, "Ctx": v.Token, "M": m, "Matter": matter, "CanAct": mayView(v, m),
+		"L": s.screen(r, pageMessage, skip...)})
 }
 
 func (s *Server) messageAPI(w http.ResponseWriter, r *http.Request, v Viewer) error {
@@ -191,7 +197,12 @@ func (s *Server) unfiledPage(w http.ResponseWriter, r *http.Request, v Viewer) e
 		}
 		rows = append(rows, row)
 	}
-	return renderFrame(w, r, unfiledTpl, map[string]any{"Title": "Unfiled email", "Ctx": v.Token, "Rows": rows, "Filter": filter, "AccountID": account})
+	var skip []string
+	if len(rows) == zero || filter == "deferred" {
+		skip = append(skip, "actions")
+	}
+	return renderFrame(w, r, unfiledTpl, map[string]any{"Title": "Unfiled email", "Ctx": v.Token, "Rows": rows, "Filter": filter, "AccountID": account,
+		"L": s.screen(r, pageUnfiled, skip...)})
 }
 
 func (s *Server) fileDialog(w http.ResponseWriter, r *http.Request, v Viewer) error {
@@ -211,7 +222,8 @@ func (s *Server) fileDialog(w http.ResponseWriter, r *http.Request, v Viewer) er
 			return err
 		}
 	}
-	return renderFrame(w, r, fileTpl, map[string]any{"Title": "File email", "Ctx": v.Token, "M": m, "Row": row, "Q": q, "Found": found, "Lawyer": v.Lawyer()})
+	return renderFrame(w, r, fileTpl, map[string]any{"Title": "File email", "Ctx": v.Token, "M": m, "Row": row, "Q": q, "Found": found, "Lawyer": v.Lawyer(),
+		"L": s.screen(r, pageFile), "GridClass": "even"})
 }
 
 func (s *Server) accountsPage(w http.ResponseWriter, r *http.Request, v Viewer) error {
@@ -223,7 +235,11 @@ func (s *Server) accountsPage(w http.ResponseWriter, r *http.Request, v Viewer) 
 	if err != nil {
 		return err
 	}
-	data := map[string]any{"Title": "Mail accounts", "Ctx": v.Token, "Accounts": as, "Admin": v.Admin(), "Prefs": p}
+	var skip []string
+	if !v.Admin() {
+		skip = append(skip, "outlook")
+	}
+	data := map[string]any{"Title": "Mail accounts", "Ctx": v.Token, "Accounts": as, "Admin": v.Admin(), "Prefs": p, "L": s.screen(r, pageAccounts, skip...)}
 	ms := s.mailServers(r.Context())
 	if ms.Problem != "" {
 		data["MailServerProblem"] = ms.Problem
@@ -345,7 +361,7 @@ func (s *Server) matterPage(w http.ResponseWriter, r *http.Request, v Viewer) er
 	if err != nil {
 		return err
 	}
-	return renderFrame(w, r, matterTpl, map[string]any{"Title": "Mail", "Ctx": v.Token, "Threads": threads(fs), "MatterID": id})
+	return renderFrame(w, r, matterTpl, map[string]any{"Title": "Mail", "Ctx": v.Token, "Threads": threads(fs), "MatterID": id, "L": s.screen(r, pageMatter)})
 }
 
 func (s *Server) recentPage(w http.ResponseWriter, r *http.Request, v Viewer) error {
@@ -501,8 +517,13 @@ func (s *Server) composePage(w http.ResponseWriter, r *http.Request, v Viewer) e
 	if err != nil {
 		return err
 	}
+	var skip []string
+	if len(d.Files) == zero {
+		skip = append(skip, "attach")
+	}
 	data := map[string]any{"Title": "New email", "Heading": d.heading, "Ctx": v.Token, "Kind": d.Kind, "Key": d.IdempotencyKey,
-		"ReplyTo": d.ReplyTo, "To": d.To, "Cc": d.Cc, "Subject": d.Subject, "Body": d.Body, "Files": d.Files, "Accounts": d.Accounts}
+		"ReplyTo": d.ReplyTo, "To": d.To, "Cc": d.Cc, "Subject": d.Subject, "Body": d.Body, "Files": d.Files, "Accounts": d.Accounts,
+		"L": s.screen(r, pageCompose, skip...)}
 	if d.Matter != nil {
 		data["Matter"] = d.Matter
 	}

@@ -2,7 +2,7 @@
 # matters. Staff send from a matter too.
 id: email
 name: Email
-version: "1.0.2"
+version: "1.0.3"
 author: Chariton Media
 homepage: https://github.com/CharitonMedia/togavsu-email
 license: Same as Togavsu
@@ -131,6 +131,74 @@ search_scopes:
   - id: email
     title: Email
     path: /search
+layout_pages:
+  - id: inbox
+    title: Mail
+    panels:
+      - id: folders
+        title: Folders
+      - id: messages
+        title: Messages
+  - id: unfiled
+    title: Unfiled email
+    panels:
+      - id: filters
+        title: Filters
+      - id: actions
+        title: Defer all
+      - id: queue
+        title: Waiting mail
+  - id: accounts
+    title: Mail accounts
+    panels:
+      - id: accounts
+        title: Connected accounts
+      - id: connect
+        title: Connect an account
+      - id: connect-imap
+        title: Connect IMAP/SMTP
+      - id: notices
+        title: Your notices
+      - id: outlook
+        title: Outlook add-in
+  - id: matter
+    title: Matter mail
+    panels:
+      - id: threads
+        title: Filed mail
+      - id: actions
+        title: Email the client
+  - id: compose
+    title: New email
+    panels:
+      - id: recipients
+        title: Recipients
+      - id: subject
+        title: Subject and matter
+      - id: attach
+        title: Attachments
+      - id: message
+        title: Message
+  - id: message
+    title: Message
+    panels:
+      - id: details
+        title: Details
+      - id: actions
+        title: Reply and file
+      - id: body
+        title: Message
+  - id: file
+    title: File email
+    panels:
+      - id: preview
+        title: Preview
+      - id: suggested
+        title: Suggested matters
+        side: true
+      - id: find
+        title: Find a matter
+        side: true
 events:
   - matter.*
   - contact.*
@@ -276,6 +344,9 @@ help:
         A filed message lands on the matter as an HTML copy with its links kept. Its
         attachments become separate files, linked to it, and one note records the filing.
         Doc Tender then names and folders those files like any other arriving file.
+
+        Each email screen can be arranged with **Customize**: move panels up or down,
+        move them to the side column, hide them, or save the setup under a name.
     - id: accounts
       title: Connecting mail accounts
       keywords: [gmail, microsoft, outlook, imap, smtp, account, connect]

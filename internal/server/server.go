@@ -119,6 +119,9 @@ func (s *Server) routes() []route {
 		{"GET /file/{id}", s.page(s.fileDialog)},
 		{"GET /preview/{id}", s.page(s.preview)},
 		{"GET /badge/unfiled", s.api(s.badge)},
+		// The setup bar's and Customize buttons' forms; the core checks the context
+		// token they carry.
+		{"POST /layout/{action}", s.layoutForms},
 		{"GET /static/app.js", appJS},
 
 		// The JSON API the frames' forms and scripts call, and bots call through the
