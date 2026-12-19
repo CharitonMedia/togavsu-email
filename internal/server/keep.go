@@ -16,7 +16,7 @@ import (
 // would drop an unsent New email or a File email's Attorney only choice. The staff frame
 // is sandboxed without same-origin or modals, so the page has no browser storage and no
 // confirm dialog. Instead the page script posts the typed fields with the layout form
-// (or, for Customize and Done, which are links, in a small form of its own to
+// (or, for Customize and Done, which are links, in a separate small form to
 // /layout/keep), named keep.<field>. The module keeps them here for that viewer, that
 // screen and that email, and the screen fills them back in when it opens again.
 //

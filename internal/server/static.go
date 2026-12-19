@@ -6,7 +6,7 @@ import (
 )
 
 // app.js: the frames' small script. Pages work as plain forms without it; it opens
-// OAuth consent pages in their own window (sending the page's frame CSRF token with that
+// OAuth consent pages in a new window (sending the page's frame CSRF token with that
 // JSON post), and keeps what was typed across a layout change. The staff frame is
 // sandboxed without same-origin and without modals, so the script uses no browser
 // storage and no confirm dialog: the typed fields go to the module with the layout
