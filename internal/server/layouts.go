@@ -54,13 +54,22 @@ type screen struct {
 // nothing to draw in (an admin-only panel for someone else, an empty list); they leave
 // the view, so the Customize buttons move past only panels the person can see.
 func (s *Server) screen(r *http.Request, page string, skip ...string) screen {
+	// The forms' way back is the screen's address, which keeps what the screen shows
+	// (the folder, the filter, the matter, the reply). The one-time "Sent." of a send
+	// comes off, so a layout change doesn't show it again.
+	if q := r.URL.Query(); q.Has("sent") {
+		q.Del("sent")
+		u := *r.URL
+		u.RawQuery = q.Encode()
+		r = r.Clone(r.Context())
+		r.URL = &u
+	}
 	v, err := modulekit.LayoutViewFor(r, s.layoutClient(), page, layoutAction)
 	live := err == nil
 	if !live {
 		s.log().Debug("email layout: drawing the standard order", "page", page, "err", err)
 		v = modulekit.LayoutView{Page: page, Arrangement: declaredArrangement(page)}
 	}
-	v.CSRF = r.Header.Get(modulekit.FrameSessionCSRFHeader)
 	if len(skip) > zero {
 		drop := map[string]bool{}
 		for _, id := range skip {
@@ -122,6 +131,13 @@ var (
 	declaredOnce  sync.Once
 	declaredPages map[string]modulekit.LayoutPage
 )
+
+// declaredPage reports whether the manifest declares page.
+func declaredPage(page string) bool {
+	declaredArrangement(page)
+	_, ok := declaredPages[page]
+	return ok
+}
 
 // declaredArrangement is page's panels as the manifest declares them: the standard
 // layout, with no saved setups.
