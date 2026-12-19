@@ -170,8 +170,8 @@ func (s *Server) FileAs(ctx context.Context, v Viewer, m store.Message, matterID
 	if matterID == "" {
 		return store.Filing{}, fail(http.StatusBadRequest, "validation_failed", "choose a matter")
 	}
-	if attorneyOnly && !v.Lawyer() {
-		return store.Filing{}, fail(http.StatusForbidden, "forbidden", "only an attorney or admin files attorney-only")
+	if attorneyOnly && !v.Staff() {
+		return store.Filing{}, fail(http.StatusForbidden, "forbidden", "only an attorney, staff member or admin files firm-only mail")
 	}
 	if _, err := s.Core.GetMatter(ctx, v.Auth(), matterID); err != nil {
 		return store.Filing{}, err
