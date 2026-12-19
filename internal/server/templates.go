@@ -238,7 +238,7 @@ var composeTpl = parseScreen(`{{template "nav" .}}
 <input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="reply_to" value="{{.ReplyTo}}"><input type="hidden" name="idempotency_key" value="{{.Key}}">
 <input type="hidden" name="back" value="/compose?sent=1">{{if .Matter}}<input type="hidden" name="matter_id" value="{{.Matter.ID}}">{{end}}</form>
 {{template "grid" .}}
-<p><button class="primary" form="compose-form">Send</button></p>
+{{with .SendBlocked}}<p class="warn" id="send-blocked">{{.}}</p>{{end}}<p><button class="primary" form="compose-form"{{if .SendBlocked}} disabled{{end}}>Send</button></p>
 {{define "panel"}}{{if eq .Panel "recipients"}}{{if .Accounts}}<div class="field"><label>From</label><select name="account_id" form="compose-form"><option value="">(automatic)</option>{{range .Accounts}}<option value="{{.ID}}">{{.Address}}</option>{{end}}</select></div>{{end}}
 <div class="field"><label>To</label><input type="text" name="to" value="{{.To}}" size="60" required form="compose-form"></div>
 <div class="field"><label>Cc</label><input type="text" name="cc" value="{{.Cc}}" size="60" form="compose-form"></div>

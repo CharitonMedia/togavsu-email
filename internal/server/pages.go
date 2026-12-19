@@ -521,9 +521,10 @@ func (s *Server) composePage(w http.ResponseWriter, r *http.Request, v Viewer) e
 	if len(d.Files) == zero {
 		skip = append(skip, "attach")
 	}
+	sc := s.screen(r, pageCompose, skip...)
 	data := map[string]any{"Title": "New email", "Heading": d.heading, "Ctx": v.Token, "Kind": d.Kind, "Key": d.IdempotencyKey,
 		"ReplyTo": d.ReplyTo, "To": d.To, "Cc": d.Cc, "Subject": d.Subject, "Body": d.Body, "Files": d.Files, "Accounts": d.Accounts,
-		"L": s.screen(r, pageCompose, skip...)}
+		"L": sc, "SendBlocked": sendBlocked(sc)}
 	if d.Matter != nil {
 		data["Matter"] = d.Matter
 	}
@@ -531,6 +532,33 @@ func (s *Server) composePage(w http.ResponseWriter, r *http.Request, v Viewer) e
 		data["Error"] = "Sent."
 	}
 	return renderFrame(w, r, composeTpl, data)
+}
+
+// composeNeeds are the compose panels whose fields every email carries: the recipients,
+// the subject (a reply's "Re:" subject is filled in there), and the message (a reply's
+// quote and the signature). A hidden one would send what the person can't see, or leave
+// it out without a word, so Send waits until those panels are shown.
+var composeNeeds = []string{"recipients", "subject", "message"}
+
+// sendBlocked is the line that says which hidden panels to show before sending, or "".
+func sendBlocked(sc screen) string {
+	var titles []string
+	for _, p := range sc.v.Arrangement.Panels {
+		for _, id := range composeNeeds {
+			if p.ID == id && p.Hidden {
+				titles = append(titles, p.Title)
+			}
+		}
+	}
+	switch len(titles) {
+	case zero:
+		return ""
+	case one:
+		return "To send, show the " + titles[zero] + " panel. Click Customize, then Show."
+	case two:
+		return "To send, show the " + titles[zero] + " and " + titles[one] + " panels. Click Customize, then Show."
+	}
+	return "To send, show the " + strings.Join(titles[:len(titles)-one], ", ") + ", and " + titles[len(titles)-one] + " panels. Click Customize, then Show."
 }
 
 // composeAPI answers the compose screen's draft as JSON.

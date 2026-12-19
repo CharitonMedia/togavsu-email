@@ -169,6 +169,8 @@ func (s *Server) routes() []route {
 	for _, a := range AccountActions {
 		rs = append(rs, route{"POST /api/accounts/{id}/" + a, withAction(a, s.api(s.accountAction))})
 	}
+	// Screen layouts (layoutapi.go): what the setup bar and Customize buttons do.
+	rs = append(rs, s.layoutRoutes()...)
 	return rs
 }
 

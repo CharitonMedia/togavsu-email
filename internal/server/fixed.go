@@ -43,6 +43,9 @@ const (
 	// hoursPerDay, hoursShownUpTo: an age shows in hours under two days, then in days.
 	hoursPerDay    = two*ten + two + two
 	hoursShownUpTo = two * hoursPerDay
+	// layoutAnswerBytes: the most of the core's answer to a layout call the module
+	// reads, a few kilobytes for a page of panels and saved setups.
+	layoutAnswerBytes = int64(one) << (ten * two)
 )
 
 // Row counts the pages show. listMax bounds a full list (the queue, a matter's mail,

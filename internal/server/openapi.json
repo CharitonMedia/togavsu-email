@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "Togavsu Email module",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "API of the email Togavsu module, served by the core under /m/email/api/. Every call carries the viewer's X-Togavsu-Context-Token (or the context query parameter), and the module acts only as that viewer can. Times are Unix milliseconds."
  },
  "servers": [
@@ -1877,6 +1877,580 @@
      }
     ]
    }
+  },
+  "/api/layouts/{page}": {
+   "get": {
+    "operationId": "getEmailScreenLayout",
+    "summary": "How the viewer has arranged an email screen: its panels in order, with hidden ones, and the viewer's saved setups",
+    "parameters": [
+     {
+      "name": "page",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "inbox",
+        "unfiled",
+        "accounts",
+        "matter",
+        "compose",
+        "message",
+        "file"
+       ]
+      },
+      "description": "The screen: inbox (Mail), unfiled (Unfiled email), accounts (Mail accounts), matter (a matter's Mail tab), compose (New email), message (one message), or file (File email)"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The screen's arrangement after the call, as Togavsu answers it. A module allowed only to change layouts gets {\"acknowledged\": true}.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/LayoutArrangement"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/api/layouts/{page}/panels/{panel}/{op}": {
+   "post": {
+    "operationId": "changeEmailScreenPanel",
+    "summary": "Move, hide, or show one panel of an email screen for the viewer: op is hide, show, up, down, side, or main",
+    "parameters": [
+     {
+      "name": "page",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "inbox",
+        "unfiled",
+        "accounts",
+        "matter",
+        "compose",
+        "message",
+        "file"
+       ]
+      },
+      "description": "The screen: inbox (Mail), unfiled (Unfiled email), accounts (Mail accounts), matter (a matter's Mail tab), compose (New email), message (one message), or file (File email)"
+     },
+     {
+      "name": "panel",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "A panel id, from getEmailScreenLayout"
+     },
+     {
+      "name": "op",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "hide",
+        "show",
+        "up",
+        "down",
+        "side",
+        "main"
+       ]
+      },
+      "description": "What to do with the panel"
+     }
+    ],
+    "requestBody": {
+     "required": false,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "past": {
+          "type": "string",
+          "description": "Optional: the shown panel to move past, from getEmailScreenLayout"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "The screen's arrangement after the call, as Togavsu answers it. A module allowed only to change layouts gets {\"acknowledged\": true}.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/LayoutArrangement"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/api/layouts/{page}/setups": {
+   "post": {
+    "operationId": "saveEmailScreenSetup",
+    "summary": "Save the viewer's current arrangement of an email screen as a named setup",
+    "parameters": [
+     {
+      "name": "page",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "inbox",
+        "unfiled",
+        "accounts",
+        "matter",
+        "compose",
+        "message",
+        "file"
+       ]
+      },
+      "description": "The screen: inbox (Mail), unfiled (Unfiled email), accounts (Mail accounts), matter (a matter's Mail tab), compose (New email), message (one message), or file (File email)"
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "name": {
+          "type": "string",
+          "description": "The setup's name, one line"
+         },
+         "default": {
+          "type": "boolean",
+          "description": "Make it the viewer's default for this screen"
+         }
+        },
+        "required": [
+         "name"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "The screen's arrangement after the call, as Togavsu answers it. A module allowed only to change layouts gets {\"acknowledged\": true}.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/LayoutArrangement"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/api/layouts/{page}/setups/{setup_id}": {
+   "delete": {
+    "operationId": "deleteEmailScreenSetup",
+    "summary": "Delete one of the viewer's saved setups of an email screen",
+    "parameters": [
+     {
+      "name": "page",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "inbox",
+        "unfiled",
+        "accounts",
+        "matter",
+        "compose",
+        "message",
+        "file"
+       ]
+      },
+      "description": "The screen: inbox (Mail), unfiled (Unfiled email), accounts (Mail accounts), matter (a matter's Mail tab), compose (New email), message (one message), or file (File email)"
+     },
+     {
+      "name": "setup_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "A setup id from getEmailScreenLayout's reset_options; the last one is the standard layout, the screen as it ships"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The screen's arrangement after the call, as Togavsu answers it. A module allowed only to change layouts gets {\"acknowledged\": true}.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/LayoutArrangement"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/api/layouts/{page}/setups/{setup_id}/apply": {
+   "post": {
+    "operationId": "openEmailScreenSetup",
+    "summary": "Open one of the viewer's saved setups of an email screen, or the standard layout",
+    "parameters": [
+     {
+      "name": "page",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "inbox",
+        "unfiled",
+        "accounts",
+        "matter",
+        "compose",
+        "message",
+        "file"
+       ]
+      },
+      "description": "The screen: inbox (Mail), unfiled (Unfiled email), accounts (Mail accounts), matter (a matter's Mail tab), compose (New email), message (one message), or file (File email)"
+     },
+     {
+      "name": "setup_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "A setup id from getEmailScreenLayout's reset_options; the last one is the standard layout, the screen as it ships"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The screen's arrangement after the call, as Togavsu answers it. A module allowed only to change layouts gets {\"acknowledged\": true}.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/LayoutArrangement"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/api/layouts/{page}/setups/{setup_id}/default": {
+   "post": {
+    "operationId": "defaultEmailScreenSetup",
+    "summary": "Make a saved setup the viewer's default for an email screen and open it",
+    "parameters": [
+     {
+      "name": "page",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "inbox",
+        "unfiled",
+        "accounts",
+        "matter",
+        "compose",
+        "message",
+        "file"
+       ]
+      },
+      "description": "The screen: inbox (Mail), unfiled (Unfiled email), accounts (Mail accounts), matter (a matter's Mail tab), compose (New email), message (one message), or file (File email)"
+     },
+     {
+      "name": "setup_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "A setup id from getEmailScreenLayout's reset_options; the last one is the standard layout, the screen as it ships"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The screen's arrangement after the call, as Togavsu answers it. A module allowed only to change layouts gets {\"acknowledged\": true}.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/LayoutArrangement"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/api/layouts/{page}/setups/{setup_id}/rename": {
+   "post": {
+    "operationId": "renameEmailScreenSetup",
+    "summary": "Rename one of the viewer's saved setups of an email screen",
+    "parameters": [
+     {
+      "name": "page",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "inbox",
+        "unfiled",
+        "accounts",
+        "matter",
+        "compose",
+        "message",
+        "file"
+       ]
+      },
+      "description": "The screen: inbox (Mail), unfiled (Unfiled email), accounts (Mail accounts), matter (a matter's Mail tab), compose (New email), message (one message), or file (File email)"
+     },
+     {
+      "name": "setup_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "A setup id from getEmailScreenLayout's reset_options; the last one is the standard layout, the screen as it ships"
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "name": {
+          "type": "string",
+          "description": "The new name, one line"
+         }
+        },
+        "required": [
+         "name"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "The screen's arrangement after the call, as Togavsu answers it. A module allowed only to change layouts gets {\"acknowledged\": true}.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/LayoutArrangement"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/api/layouts/{page}/setups/{setup_id}/overwrite": {
+   "post": {
+    "operationId": "overwriteEmailScreenSetup",
+    "summary": "Replace a saved setup with the viewer's current arrangement of the email screen",
+    "parameters": [
+     {
+      "name": "page",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "inbox",
+        "unfiled",
+        "accounts",
+        "matter",
+        "compose",
+        "message",
+        "file"
+       ]
+      },
+      "description": "The screen: inbox (Mail), unfiled (Unfiled email), accounts (Mail accounts), matter (a matter's Mail tab), compose (New email), message (one message), or file (File email)"
+     },
+     {
+      "name": "setup_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "A setup id from getEmailScreenLayout's reset_options; the last one is the standard layout, the screen as it ships"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The screen's arrangement after the call, as Togavsu answers it. A module allowed only to change layouts gets {\"acknowledged\": true}.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/LayoutArrangement"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/api/layouts/{page}/reset": {
+   "post": {
+    "operationId": "resetEmailScreenLayout",
+    "summary": "Put an email screen back to a setup exactly as it was saved: setup_id, or left out for the viewer's default, else the standard layout",
+    "parameters": [
+     {
+      "name": "page",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "inbox",
+        "unfiled",
+        "accounts",
+        "matter",
+        "compose",
+        "message",
+        "file"
+       ]
+      },
+      "description": "The screen: inbox (Mail), unfiled (Unfiled email), accounts (Mail accounts), matter (a matter's Mail tab), compose (New email), message (one message), or file (File email)"
+     }
+    ],
+    "requestBody": {
+     "required": false,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "setup_id": {
+          "type": "string",
+          "description": "Optional: a setup id from getEmailScreenLayout's reset_options"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "The screen's arrangement after the call, as Togavsu answers it. A module allowed only to change layouts gets {\"acknowledged\": true}.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/LayoutArrangement"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/api/layouts/{page}/role-layout": {
+   "post": {
+    "operationId": "setEmailScreenRoleLayout",
+    "summary": "Save the viewer's current arrangement as the layout a role starts from. Togavsu allows this for admins only",
+    "parameters": [
+     {
+      "name": "page",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "inbox",
+        "unfiled",
+        "accounts",
+        "matter",
+        "compose",
+        "message",
+        "file"
+       ]
+      },
+      "description": "The screen: inbox (Mail), unfiled (Unfiled email), accounts (Mail accounts), matter (a matter's Mail tab), compose (New email), message (one message), or file (File email)"
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "role": {
+          "type": "string",
+          "description": "The role, such as staff or attorney, from getEmailScreenLayout's roles"
+         }
+        },
+        "required": [
+         "role"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "The screen's arrangement after the call, as Togavsu answers it. A module allowed only to change layouts gets {\"acknowledged\": true}.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/LayoutArrangement"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
   }
  },
  "components": {
@@ -1927,7 +2501,7 @@
      },
      "code": {
       "type": "string",
-      "description": "Problem code, such as not_found, forbidden, validation_failed or unauthenticated"
+      "description": "Problem code, such as not_found, forbidden, validation_failed, unauthenticated, layout_limit, or unavailable"
      },
      "detail": {
       "type": "string"
@@ -2438,6 +3012,120 @@
      },
      "reason": {
       "type": "string"
+     }
+    }
+   },
+   "LayoutArrangement": {
+    "type": "object",
+    "description": "One screen as the viewer arranged it",
+    "properties": {
+     "page": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "panels": {
+      "type": "array",
+      "description": "Every panel in display order, main column first, then side, hidden ones in their place",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "title": {
+         "type": "string"
+        },
+        "tab": {
+         "type": "string"
+        },
+        "column": {
+         "type": "string",
+         "description": "main or side"
+        },
+        "side": {
+         "type": "boolean"
+        },
+        "hidden": {
+         "type": "boolean"
+        },
+        "order": {
+         "type": "integer"
+        }
+       }
+      }
+     },
+     "setups": {
+      "type": "array",
+      "description": "The viewer's saved setups",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "name": {
+         "type": "string"
+        },
+        "default": {
+         "type": "boolean"
+        },
+        "current": {
+         "type": "boolean"
+        }
+       }
+      }
+     },
+     "reset_options": {
+      "type": "array",
+      "description": "The Reset choices: the default setup first, the other setups, then the standard layout",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "name": {
+         "type": "string"
+        },
+        "default": {
+         "type": "boolean"
+        },
+        "current": {
+         "type": "boolean"
+        }
+       }
+      }
+     },
+     "current": {
+      "type": "string",
+      "description": "The name of the setup the screen shows now, empty for unsaved changes"
+     },
+     "setup_limit": {
+      "type": "integer"
+     },
+     "can_save": {
+      "type": "boolean"
+     },
+     "roles": {
+      "type": "array",
+      "description": "Roles an admin may give this arrangement as their starting layout; empty for everyone else",
+      "items": {
+       "type": "object",
+       "properties": {
+        "role": {
+         "type": "string"
+        },
+        "label": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "acknowledged": {
+      "type": "boolean",
+      "description": "Set alone when the module may change layouts but not read them"
      }
     }
    }
