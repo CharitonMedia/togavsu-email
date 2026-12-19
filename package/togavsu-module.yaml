@@ -2,7 +2,7 @@
 # matters. Staff send from a matter too.
 id: email
 name: Email
-version: "1.0.2"
+version: "1.0.3"
 author: Chariton Media
 homepage: https://github.com/CharitonMedia/togavsu-email
 license: Same as Togavsu
@@ -40,6 +40,10 @@ permissions:
   - scope: mail:system
     required: false
     reason: Deliver the core's system mail through the firm's mail. Declined, the core keeps sending system mail by SMTP.
+  - scope: layouts:read
+    reason: Show each person's arrangement of the email screens.
+  - scope: layouts:write
+    reason: Save each person's changes to how the email screens are arranged.
 ai_tasks:
   - id: court_notice_pick
     description: Choose the matter a court notice belongs to from the candidates given, or none.
@@ -131,6 +135,74 @@ search_scopes:
   - id: email
     title: Email
     path: /search
+layout_pages:
+  - id: inbox
+    title: Mail
+    panels:
+      - id: folders
+        title: Folders
+      - id: messages
+        title: Messages
+  - id: unfiled
+    title: Unfiled email
+    panels:
+      - id: filters
+        title: Filters
+      - id: actions
+        title: Defer all
+      - id: queue
+        title: Waiting mail
+  - id: accounts
+    title: Mail accounts
+    panels:
+      - id: accounts
+        title: Connected accounts
+      - id: connect
+        title: Connect an account
+      - id: connect-imap
+        title: Connect IMAP/SMTP
+      - id: notices
+        title: Your notices
+      - id: outlook
+        title: Outlook add-in
+  - id: matter
+    title: Matter mail
+    panels:
+      - id: threads
+        title: Filed mail
+      - id: actions
+        title: Email the client
+  - id: compose
+    title: New email
+    panels:
+      - id: recipients
+        title: Recipients
+      - id: subject
+        title: Subject and matter
+      - id: attach
+        title: Attachments
+      - id: message
+        title: Message
+  - id: message
+    title: Message
+    panels:
+      - id: details
+        title: Details
+      - id: actions
+        title: Reply and file
+      - id: body
+        title: Message
+  - id: file
+    title: File email
+    panels:
+      - id: preview
+        title: Preview
+      - id: suggested
+        title: Suggested matters
+        side: true
+      - id: find
+        title: Find a matter
+        side: true
 events:
   - matter.*
   - contact.*
@@ -276,6 +348,11 @@ help:
         A filed message lands on the matter as an HTML copy with its links kept. Its
         attachments become separate files, linked to it, and one note records the filing.
         Doc Tender then names and folders those files like any other arriving file.
+
+        Each email screen can be arranged with **Customize**: move panels up or down,
+        move them to the side column, hide them, or save the setup under a name. If you
+        change the layout of **New email** while you write, what you typed comes back
+        when the page opens again.
     - id: accounts
       title: Connecting mail accounts
       keywords: [gmail, microsoft, outlook, imap, smtp, account, connect]
@@ -319,7 +396,7 @@ help:
           **Attorney only**.
         - **Defer** moves the message to a Review-Later folder in the mailbox. Deferred rows
           show under the **Deferred** filter, where **Restore** brings them back.
-        - **Defer all** defers every row in view after you confirm the count.
+        - **Defer all** defers every row in view after you tick the box that names the count.
         - **Dismiss** needs a reason. It deletes the message from a filing account and marks
           it read on a court account. A personal account's copy stays as it was.
         - **Retry** reads an error row again.
@@ -358,7 +435,9 @@ help:
         Enter To, and optionally Cc and Bcc, a subject, and the message. Pick a matter to
         file the sent copy there, and attach files from that matter (20 MB in all). The
         message is sent from your account, or the firm's default sending account.
-        A message with no valid To address or no text is not sent.
+        A message with no valid To address or no text is not sent. If you hid the
+        Recipients, Subject and matter, or Message panel, **Send** waits until you show
+        it again.
     - id: outlook
       title: The Outlook add-in
       keywords: [outlook, add-in, office]
@@ -399,8 +478,8 @@ help:
         `/api/matters/{id}/mail`, `/api/inbox`, `/api/messages/{id}`, `/api/search`,
         `/api/compose`, `/api/accounts`, `/api/accounts/{id}`, `/api/prefs`,
         `/api/outlook-addin/manifest.xml`, `/api/status`, `/badge/unfiled`,
-        `/addin/api/ping`, `/addin/api/matters`, `/addin/api/contacts` and
-        `/addin/api/plus-address`.
+        `/addin/api/ping`, `/addin/api/matters`, `/addin/api/contacts`,
+        `/addin/api/plus-address`, and `/api/layouts/{page}`.
 
         Actions: POST `/api/queue/{id}/file`, `/api/queue/{id}/defer`,
         `/api/queue/{id}/restore`, `/api/queue/{id}/dismiss`, `/api/queue/{id}/retry`,
@@ -409,7 +488,10 @@ help:
         `/api/accounts/{id}/default-send`, `/api/accounts/{id}/system-mail`,
         `/api/accounts/{id}/remove`, `/api/accounts/{id}/edit`, `/api/oauth/start`,
         `/api/prefs`, `/addin/api/suggest`, `/addin/api/file`, `/events` and
-        `/system-mail`.
+        `/system-mail`. Screen layouts: POST `/api/layouts/{page}/panels/{panel}/{op}`,
+        `/api/layouts/{page}/setups`, `/api/layouts/{page}/setups/{setup_id}/apply`,
+        `/default`, `/rename`, and `/overwrite`, `/api/layouts/{page}/reset` and
+        `/api/layouts/{page}/role-layout`; DELETE `/api/layouts/{page}/setups/{setup_id}`.
 
         - Filing needs `matter_id`. Only attorneys and admins may set `attorney_only`. If
           the message is gone from the mailbox, a 409 names `message_not_in_mailbox`; send
@@ -442,3 +524,32 @@ help:
         - Outlook add-in calls use a device grant. `/events` and `/system-mail` are for the
           core, not a bot.
         - Render message `body_html` only sanitized.
+        - Screen layouts arrange a screen for the signed-in person only, the same as the
+          **Customize** buttons. `{page}` is `inbox`, `unfiled`, `accounts`, `matter`,
+          `compose`, `message`, or `file`. `GET /api/layouts/{page}` lists the panels in
+          order, hidden ones included, and the person's saved setups.
+        - To move or hide a panel, post to `/api/layouts/{page}/panels/{panel}/{op}`, where
+          `op` is `hide`, `show`, `up`, `down`, `side`, or `main`. `past` is optional: the
+          shown panel to move past.
+        - Saving a setup needs `name`; `default` makes it the person's default. Rename needs
+          `name`. Reset takes an optional `setup_id`; left out, it opens the person's
+          default setup, else the standard layout. `reset_options` lists every setup id,
+          with the standard layout last.
+        - Setting a role's starting layout needs `role`. Togavsu allows it for admins only
+          and answers `forbidden` (403) to anyone else.
+        - A layout call answers what Togavsu answers: the screen's arrangement after the
+          change. A screen name the module doesn't have gives 404, and a full list of saved
+          setups gives `layout_limit` (409). Saving or renaming a setup to a name the person
+          already has gives `conflict` (409). A reused `Idempotency-Key` with a different
+          body gives `idempotency_conflict` (409), and a layouts permission the firm hasn't
+          approved gives `scope_denied` (403).
+        - A layout change takes an optional `Idempotency-Key` header: send the same key
+          again to retry it without making it twice.
+        - When Togavsu can't be reached, even to check the context token, the answer is
+          `unavailable` (503). Try again. When Togavsu is busy, the answer is
+          `rate_limited` (429). Wait a moment and try again.
+        - New email holds **Send** while the Recipients, Subject and matter, or Message panel
+          is hidden, so nothing goes out that the person can't see. Files ticked before the
+          Attachments panel was hidden are named next to Send and go with the email.
+        - What you typed in New email, and an Attorney only tick in File email, stay when
+          you change the layout.

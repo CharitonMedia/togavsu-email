@@ -30,6 +30,14 @@ jobs:
       - name: vet
         if: ${{ !cancelled() }}
         run: go vet ./...
+      # Module installs need two-phase commit, as the core's compose.yaml sets it.
+      - name: Turn on prepared transactions
+        run: |
+          id=$(docker ps -q --filter "ancestor=postgres:17")
+          docker exec "$id" psql -U postgres -d postgres -c "ALTER SYSTEM SET max_prepared_transactions = 100"
+          docker restart "$id"
+          until pg_isready -h 127.0.0.1 -p 5432 -U postgres; do sleep 1; done
+          test "$(docker exec "$id" psql -U postgres -d postgres -Atc 'SHOW max_prepared_transactions')" = 100
       - name: test
         if: ${{ !cancelled() }}
         # -timeout 0 turns off go test's default limit.

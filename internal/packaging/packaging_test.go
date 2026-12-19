@@ -53,7 +53,7 @@ func TestBuildSignsTheInstallablePackage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v.ModuleID != email.ID || v.Version != "1.0.2" || len(ms) != 5 {
+	if v.ModuleID != email.ID || v.Version != "1.0.3" || len(ms) != 5 {
 		t.Fatalf("verified %s %s, %d migrations", v.ModuleID, v.Version, len(ms))
 	}
 	pkg, err := modulekit.ReadPackage(packageBytes(t, signed))
