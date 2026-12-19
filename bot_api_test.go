@@ -2,8 +2,7 @@ package email_test
 
 // The JSON calls a bot makes for what the screens show: the compose screen's draft,
 // the Outlook add-in manifest, the Inbox counts, and the firm's mail servers. Each is
-// checked for a good answer, a missing or unknown context token, and a refused role or
-// wall.
+// checked for a good answer, a missing or unknown context token, and a refused role.
 
 import (
 	"encoding/json"
@@ -106,11 +105,8 @@ func TestComposeDraftAPI(t *testing.T) {
 	if code, b, _ := e.call(http.MethodGet, "/api/compose", client, "", nil); code != http.StatusNotFound {
 		t.Fatalf("compose as a client: %d %s", code, b)
 	}
-	// A walled matter is not found for someone off the wall.
-	e.core.Wall(e.m42, e.attorney)
-	if code, b, _ := e.call(http.MethodGet, "/api/compose?matter_id="+e.m42.ID, e.staff, "", nil); code != http.StatusNotFound {
-		t.Fatalf("compose on a walled matter: %d %s", code, b)
-	}
+	// Staff and attorneys alike compose on any matter.
+	e.json(http.StatusOK, http.MethodGet, "/api/compose?matter_id="+e.m42.ID, e.staff, nil, &d)
 	e.json(http.StatusOK, http.MethodGet, "/api/compose?matter_id="+e.m42.ID, e.attorney, nil, &d)
 }
 

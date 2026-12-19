@@ -5,9 +5,9 @@
 // matching (CORE-26), the mail filing grant (CORE-27) and device grants (CORE-28).
 //
 // Records live in memory; every record id is also written to the stand-in core schema
-// of the test database, so the module's foreign keys to core records hold. Walls,
-// roles and attorney-only files are applied here the way the core's service layer
-// applies them, so a test sees what a real viewer would.
+// of the test database, so the module's foreign keys to core records hold. Roles and
+// attorney-only files are applied here the way the core's service layer applies them,
+// so a test sees what a real viewer would.
 package fakecore
 
 import (
@@ -53,10 +53,9 @@ func (u *User) has(roles ...string) bool {
 	return false
 }
 
-// Matter is a core matter. Wall, when non-nil, lists the only users who may see it.
+// Matter is a core matter.
 type Matter struct {
 	ID, Number, Name, Status, CaseNumber, PracticeArea string
-	Wall                                               []string
 }
 
 // Contact is a core contact.
@@ -236,16 +235,6 @@ func (c *Core) AddParty(m *Matter, ct *Contact, role string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.Parties = append(c.Parties, &Party{ID: ids.Now(), MatterID: m.ID, ContactID: ct.ID, Role: role})
-}
-
-// Wall limits a matter to users.
-func (c *Core) Wall(m *Matter, users ...*User) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	m.Wall = []string{}
-	for _, u := range users {
-		m.Wall = append(m.Wall, u.ID)
-	}
 }
 
 // SetCaseNumber changes a matter's case number.
@@ -448,7 +437,8 @@ func (c *Core) op(scopes []string, modes string, f opFunc) http.HandlerFunc {
 	}
 }
 
-// canRead applies roles and walls for a matter.
+// canRead applies roles for a matter: every admin, attorney and staff user reads
+// every matter.
 func (c *Core) canRead(a actor, m *Matter) bool {
 	if m == nil {
 		return false
@@ -457,20 +447,9 @@ func (c *Core) canRead(a actor, m *Matter) bool {
 		return a.grant.matterID == m.ID || a.grant.matterIDs[m.ID]
 	}
 	if a.service {
-		return m.Wall == nil
+		return true
 	}
-	if a.user == nil || !a.user.has("admin", "attorney", "staff") {
-		return false
-	}
-	if m.Wall != nil {
-		for _, id := range m.Wall {
-			if id == a.user.ID {
-				return true
-			}
-		}
-		return false
-	}
-	return true
+	return a.user != nil && a.user.has("admin", "attorney", "staff")
 }
 
 func (c *Core) handler() http.Handler {
@@ -747,7 +726,7 @@ func (c *Core) filingGrant(w http.ResponseWriter, r *http.Request, _ actor) {
 		return
 	}
 	m := c.Matters[req.MatterID]
-	if m == nil || m.Wall != nil {
+	if m == nil {
 		problem(w, http.StatusNotFound, "not_found", "matter")
 		return
 	}
@@ -876,7 +855,7 @@ func (c *Core) contactEmails(w http.ResponseWriter, r *http.Request, a actor) {
 func (c *Core) writeMatter(a actor, matterID string) bool {
 	m := c.Matters[matterID]
 	if a.grant != nil {
-		return a.grant.matterID == matterID && m != nil && m.Wall == nil
+		return a.grant.matterID == matterID && m != nil
 	}
 	return c.canRead(a, m)
 }

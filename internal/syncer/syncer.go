@@ -539,8 +539,8 @@ func (s *Syncer) Summary(ctx context.Context, st config.Settings) error {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%d emails filed.\n\n", len(fs))
-	// matchMail with known ids is the one matter read a service call has; a walled
-	// matter doesn't come back and is listed without its name.
+	// matchMail with known ids is the one matter read a service call has; a matter
+	// that doesn't come back (deleted since) is listed without its name.
 	labels := map[string]string{}
 	if ans, err := s.Core.MatchMail(ctx, coreapi.Service, coreapi.MatchRequest{KnownMatterIDs: matters}); err == nil {
 		for _, m := range ans.Matters {
