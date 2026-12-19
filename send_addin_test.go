@@ -99,12 +99,11 @@ func TestMODEML35QuickEmailWithMatterFile(t *testing.T) {
 	}
 }
 
-// MOD-EML-36: a walled matter is not found and nothing is sent.
-func TestMODEML36WalledMatter(t *testing.T) {
+// MOD-EML-36: a matter that doesn't exist is not found and nothing is sent.
+func TestMODEML36MissingMatter(t *testing.T) {
 	e := newEnv(t)
 	e.connect(e.staff, "personal", "sam@firm.example.test")
-	e.core.Wall(e.m42, e.attorney)
-	code, _ := e.sendAs(e.staff, map[string]any{"to": patAddr, "subject": "Hi", "body": "Hello", "matter_id": e.m42.ID})
+	code, _ := e.sendAs(e.staff, map[string]any{"to": patAddr, "subject": "Hi", "body": "Hello", "matter_id": "00000000-0000-7000-8000-000000000000"})
 	if code != http.StatusNotFound || len(e.box("sam@firm.example.test").SentMessages()) != 0 {
 		t.Fatalf("%d", code)
 	}
@@ -199,18 +198,15 @@ func TestMODEML40AddinTwice(t *testing.T) {
 	}
 }
 
-// MOD-EML-41: the add-in suggests a walled matter only to a user on the wall.
-func TestMODEML41AddinWalledSuggestion(t *testing.T) {
+// MOD-EML-41: the add-in suggests the matched matter to every firm user.
+func TestMODEML41AddinSuggestion(t *testing.T) {
 	e := newEnv(t)
-	e.core.Wall(e.m42, e.attorney)
 	body := map[string]any{"from": patAddr, "to": []string{jordanAddr}, "subject": "Question"}
-	code, b := e.addin(http.MethodPost, "/addin/api/suggest", e.core.NewDevice(e.attorney), body)
-	if code != 200 || !strings.Contains(string(b), e.m42.ID) {
-		t.Fatalf("on the wall: %d %s", code, b)
-	}
-	code, b = e.addin(http.MethodPost, "/addin/api/suggest", e.core.NewDevice(e.staff), body)
-	if code != 200 || strings.Contains(string(b), e.m42.ID) || strings.Contains(string(b), "Rivera estate") {
-		t.Fatalf("off the wall: %d %s", code, b)
+	for _, u := range []*fakecore.User{e.attorney, e.staff} {
+		code, b := e.addin(http.MethodPost, "/addin/api/suggest", e.core.NewDevice(u), body)
+		if code != 200 || !strings.Contains(string(b), e.m42.ID) {
+			t.Fatalf("%s: %d %s", u.Name, code, b)
+		}
 	}
 }
 
@@ -341,36 +337,26 @@ func TestMODEML44NotConfigured(t *testing.T) {
 	}
 }
 
-// MOD-EML-46: search never shows walled filings or another user's personal mail.
+// MOD-EML-46: search shows staff the filings on every matter, and never another
+// user's personal mail.
 func TestMODEML46Search(t *testing.T) {
 	e := newEnv(t)
 	e.connect(e.admin, "filing", filingAddr)
 	e.connect(e.attorney, "personal", jordanAddr)
 	lee := e.core.AddContact("Lee", "Okafor", "lee@client.example.test")
-	walled := e.core.AddMatter("2026-0077", "Okafor merger", "open", "")
-	e.core.AddParty(walled, lee, "client")
-	e.core.Wall(walled, e.attorney)
+	other := e.core.AddMatter("2026-0077", "Okafor merger", "open", "")
+	e.core.AddParty(other, lee, "client")
 	e.box(filingAddr).Deliver("INBOX", msg(patAddr, filingAddr, "Contract open", "contract").Raw())
-	e.box(filingAddr).Deliver("INBOX", msg("lee@client.example.test", filingAddr, "Contract walled", "contract").Raw())
+	e.box(filingAddr).Deliver("INBOX", msg("lee@client.example.test", filingAddr, "Contract merger", "contract").Raw())
 	e.box(jordanAddr).Deliver("INBOX", msg("friend@else.example.test", jordanAddr, "Contract personal", "contract").Raw())
 	e.sync()
-	// The attorney on the wall files the walled one from the queue.
-	for _, r := range e.only("unfiled") {
-		var q struct {
-			Subject string `json:"subject"`
-		}
-		e.json(http.StatusOK, http.MethodGet, "/api/queue/"+r.ID, e.attorney, nil, &q)
-		if q.Subject == "Contract walled" {
-			e.json(http.StatusOK, http.MethodPost, "/api/queue/"+r.ID+"/file", e.attorney, map[string]any{"matter_id": walled.ID}, nil)
-		}
-	}
 	_, b, _ := e.call(http.MethodGet, "/api/search?q=contract", e.staff, "", nil)
 	s := string(b)
-	if !strings.Contains(s, "Contract open") || strings.Contains(s, "Contract walled") || strings.Contains(s, "Contract personal") {
+	if !contains(s, "Contract open", "Contract merger") || strings.Contains(s, "Contract personal") {
 		t.Fatalf("staff search: %s", s)
 	}
 	_, b, _ = e.call(http.MethodGet, "/api/search?q=contract", e.attorney, "", nil)
-	if s := string(b); !contains(s, "Contract open", "Contract walled", "Contract personal") {
+	if s := string(b); !contains(s, "Contract open", "Contract merger", "Contract personal") {
 		t.Fatalf("attorney search: %s", s)
 	}
 }

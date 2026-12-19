@@ -2,8 +2,7 @@
 // core (pkg/modulekit/coretest): the module's signed package installed by the firm's
 // admin, approved on the Modules tab, and served in this process with the API token,
 // webhook secret and database login the core handed over. People are the core's own
-// signed-in users, walls are the core's, and every core read the module makes goes to the
-// core. Mail still comes from the fake mailbox set; no test reaches a real mailbox or
+// signed-in users, and every core read the module makes goes to the core. Mail still comes from the fake mailbox set; no test reaches a real mailbox or
 // network service, and every name and address is synthetic.
 //
 // A criterion that needs a core change the pinned core lacks is written out and skipped

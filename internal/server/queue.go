@@ -55,8 +55,8 @@ type QueueRow struct {
 	FileWithoutAttachments bool `json:"file_without_attachments"`
 }
 
-// suggestions reads each saved candidate as the viewer; a matter the viewer may not
-// see (a wall) is left out, name and all.
+// suggestions reads each saved candidate as the viewer; a matter the core doesn't
+// return (deleted, or out of the viewer's scope) is left out, name and all.
 func (s *Server) suggestions(ctx context.Context, v Viewer, messageID string, limit int) ([]Suggestion, error) {
 	ms, err := s.Store.Matches(ctx, messageID)
 	if err != nil {

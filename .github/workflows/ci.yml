@@ -22,6 +22,18 @@ jobs:
       TOGAVSU_TEST_DATABASE_URL: postgres://postgres:pg@127.0.0.1:5432/postgres?sslmode=disable
     steps:
       - uses: actions/checkout@v4
+      # The core commits a module install with two-phase commit, so Postgres needs
+      # max_prepared_transactions above 0. A service container takes no command line,
+      # so the setting is written and the container restarted once.
+      - name: Prepared transactions on in Postgres
+        env:
+          PG_ID: ${{ job.services.postgres.id }}
+        run: |
+          until docker exec "$PG_ID" pg_isready -U postgres -h 127.0.0.1 >/dev/null 2>&1; do sleep 1; done
+          docker exec "$PG_ID" psql -v ON_ERROR_STOP=1 -U postgres -c "ALTER SYSTEM SET max_connections = 100" -c "ALTER SYSTEM SET max_prepared_transactions = 100"
+          docker restart "$PG_ID" >/dev/null
+          until docker exec "$PG_ID" pg_isready -U postgres -h 127.0.0.1 >/dev/null 2>&1; do sleep 1; done
+          test "$(docker exec "$PG_ID" psql -U postgres -Atc 'SHOW max_prepared_transactions')" = 100
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
