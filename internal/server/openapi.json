@@ -129,7 +129,7 @@
          },
          "attorney_only": {
           "type": "boolean",
-          "description": "Only attorneys and admins see the filing; only they may set it"
+          "description": "Files the mail firm only: attorneys, staff and admins see it and may set it; clients cannot see it"
          },
          "without_attachments": {
           "type": "boolean",
