@@ -1,10 +1,12 @@
 package coresuite_test
 
 import (
+	"encoding/json"
 	"html"
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -121,5 +123,98 @@ func TestEmailScreensArrangePerPerson(t *testing.T) {
 	}
 	if got := drawnPanels(open(coretest.Staff, "/unfiled")); got != "filters queue|" {
 		t.Fatalf("staff unfiled changed by the attorney's write: %q", got)
+	}
+}
+
+// layoutAnswer is the part of a layout endpoint's answer these tests read.
+type layoutAnswer struct {
+	Panels []struct {
+		ID     string `json:"id"`
+		Hidden bool   `json:"hidden"`
+	} `json:"panels"`
+	Setups []struct {
+		ID      string `json:"id"`
+		Name    string `json:"name"`
+		Default bool   `json:"default"`
+	} `json:"setups"`
+	Current    string `json:"current"`
+	SetupLimit int    `json:"setup_limit"`
+	CanSave    bool   `json:"can_save"`
+	Code       string `json:"code"`
+}
+
+// Named setups, the person's default, reset, the setup limit, and an admin's starting
+// layout for a role, all through the module's agent endpoints on the real core, and
+// each one seen on the email screen it arranges.
+func TestEmailLayoutSetupsThroughAgentEndpoints(t *testing.T) {
+	k := newCore(t)
+	call := func(who, method, path string, body any, want int) layoutAnswer {
+		t.Helper()
+		r := k.page(who, method, "/api/layouts/"+path, body)
+		var a layoutAnswer
+		_ = json.Unmarshal([]byte(r.Body), &a)
+		if r.Code != want {
+			t.Fatalf("%s %s as %s: %d, want %d: %s", method, path, who, r.Code, want, r.Body)
+		}
+		return a
+	}
+	drawn := func(who, path string) string {
+		t.Helper()
+		r := k.page(who, http.MethodGet, path, nil)
+		if r.Code != http.StatusOK {
+			t.Fatalf("%s as %s: %d %s", path, who, r.Code, r.Body)
+		}
+		return drawnPanels(r.Body)
+	}
+
+	// Staff hide Folders and save that as their default setup.
+	call(coretest.Staff, http.MethodPost, "inbox/panels/folders/hide", map[string]any{}, http.StatusOK)
+	saved := call(coretest.Staff, http.MethodPost, "inbox/setups", map[string]any{"name": "Court day", "default": true}, http.StatusOK)
+	if len(saved.Setups) != 1 || saved.Setups[0].Name != "Court day" || !saved.Setups[0].Default {
+		t.Fatalf("saved setups: %+v", saved.Setups)
+	}
+	// The same name again is a conflict.
+	if a := call(coretest.Staff, http.MethodPost, "inbox/setups", map[string]any{"name": "Court day"}, http.StatusConflict); a.Code != "conflict" {
+		t.Fatalf("duplicate name: %+v", a)
+	}
+	// They show Folders again, then reset: the default setup comes back on the screen.
+	call(coretest.Staff, http.MethodPost, "inbox/panels/folders/show", map[string]any{}, http.StatusOK)
+	if got := drawn(coretest.Staff, "/inbox"); got != "folders messages|" {
+		t.Fatalf("after show: %q", got)
+	}
+	if a := call(coretest.Staff, http.MethodPost, "inbox/reset", map[string]any{}, http.StatusOK); a.Current != "Court day" {
+		t.Fatalf("reset opened %q", a.Current)
+	}
+	if got := drawn(coretest.Staff, "/inbox"); got != "messages|" {
+		t.Fatalf("after reset to the default: %q", got)
+	}
+
+	// Saved setups stop at the limit, with layout_limit.
+	a := call(coretest.Staff, http.MethodGet, "inbox", nil, http.StatusOK)
+	if a.SetupLimit < 1 {
+		t.Fatalf("setup limit %d", a.SetupLimit)
+	}
+	for i := len(a.Setups); i < a.SetupLimit; i++ {
+		call(coretest.Staff, http.MethodPost, "inbox/setups", map[string]any{"name": "Setup " + strconv.Itoa(i)}, http.StatusOK)
+	}
+	if a := call(coretest.Staff, http.MethodPost, "inbox/setups", map[string]any{"name": "One too many"}, http.StatusConflict); a.Code != "layout_limit" {
+		t.Fatalf("past the limit: %+v", a)
+	}
+	if a := call(coretest.Staff, http.MethodGet, "inbox", nil, http.StatusOK); a.CanSave || len(a.Setups) != a.SetupLimit {
+		t.Fatalf("at the limit: can_save %v, %d setups", a.CanSave, len(a.Setups))
+	}
+
+	// An admin's arrangement of New email becomes the staff starting layout; staff can't
+	// set one, and the attorney's screen is unchanged.
+	call(coretest.Admin, http.MethodPost, "compose/panels/message/up", map[string]any{"past": "subject"}, http.StatusOK)
+	if a := call(coretest.Staff, http.MethodPost, "compose/role-layout", map[string]any{"role": "staff"}, http.StatusForbidden); a.Code != "forbidden" {
+		t.Fatalf("staff set a starting layout: %+v", a)
+	}
+	call(coretest.Admin, http.MethodPost, "compose/role-layout", map[string]any{"role": "staff"}, http.StatusOK)
+	if got := drawn(coretest.Staff, "/compose"); got != "recipients message subject|" {
+		t.Fatalf("staff compose after the starting layout: %q", got)
+	}
+	if got := drawn(coretest.Attorney, "/compose"); got != "recipients subject message|" {
+		t.Fatalf("attorney compose changed: %q", got)
 	}
 }

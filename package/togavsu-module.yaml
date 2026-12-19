@@ -350,7 +350,9 @@ help:
         Doc Tender then names and folders those files like any other arriving file.
 
         Each email screen can be arranged with **Customize**: move panels up or down,
-        move them to the side column, hide them, or save the setup under a name.
+        move them to the side column, hide them, or save the setup under a name. If you
+        change the layout of **New email** while you write, what you typed comes back
+        when the page opens again.
     - id: accounts
       title: Connecting mail accounts
       keywords: [gmail, microsoft, outlook, imap, smtp, account, connect]
@@ -537,6 +539,13 @@ help:
           and answers `forbidden` (403) to anyone else.
         - A layout call answers what Togavsu answers: the screen's arrangement after the
           change. A screen name the module doesn't have gives 404, and a full list of saved
-          setups gives `layout_limit` (409).
+          setups gives `layout_limit` (409). Saving or renaming a setup to a name the person
+          already has gives `conflict` (409). A reused `Idempotency-Key` with a different
+          body gives `idempotency_conflict` (409), and a layouts permission the firm hasn't
+          approved gives `scope_denied` (403).
+        - A layout change takes an optional `Idempotency-Key` header: send the same key
+          again to retry it without making it twice.
+        - When Togavsu can't be reached, even to check the context token, the answer is
+          `unavailable` (503). Try again.
         - New email holds **Send** while the Recipients, Subject and matter, or Message panel
           is hidden, so nothing goes out that the person can't see.
