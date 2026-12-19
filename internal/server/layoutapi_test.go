@@ -155,6 +155,9 @@ func TestLayoutEndpointsMapRefusals(t *testing.T) {
 		{http.StatusNotFound, "not_found", http.StatusNotFound, "not_found"},
 		{http.StatusConflict, "layout_limit", http.StatusConflict, "layout_limit"},
 		{http.StatusUnauthorized, "unauthenticated", http.StatusUnauthorized, "unauthenticated"},
+		{http.StatusConflict, "conflict", http.StatusConflict, "conflict"},
+		{http.StatusConflict, "idempotency_conflict", http.StatusConflict, "idempotency_conflict"},
+		{http.StatusForbidden, "scope_denied", http.StatusForbidden, "scope_denied"},
 	} {
 		c.status = tc.coreStatus
 		c.answer = `{"code":"` + tc.code + `","message":"Synthetic refusal."}`
@@ -217,7 +220,7 @@ func TestComposeHoldsSendWhileANeededPanelIsHidden(t *testing.T) {
 		raw, _ := json.Marshal(a)
 		c.answer = string(raw)
 		r := httptest.NewRequest("GET", "/compose?context="+url.QueryEscape(c.viewTok), nil)
-		sc := s.screen(r, pageCompose)
+		sc := s.screen(r, c.viewTok, pageCompose)
 		var buf bytes.Buffer
 		if err := composeTpl.ExecuteTemplate(&buf, "page", map[string]any{"Ctx": c.viewTok, "L": sc, "SendBlocked": sendBlocked(sc)}); err != nil {
 			t.Fatal(err)
@@ -246,7 +249,7 @@ func TestLayoutReturnKeepsScreenState(t *testing.T) {
 	raw, _ := json.Marshal(declaredArrangement(pageCompose))
 	c.answer = string(raw)
 	r := httptest.NewRequest("GET", "/compose?context="+url.QueryEscape(c.viewTok)+"&matter_id=m-synthetic&reply_to=msg-synthetic&kind=reply&sent=1", nil)
-	sc := s.screen(r, pageCompose)
+	sc := s.screen(r, c.viewTok, pageCompose)
 	back, err := url.Parse(sc.v.Back)
 	if !sc.live || err != nil || back.Path != "/m/email/compose" || back.Query().Get("matter_id") != "m-synthetic" ||
 		back.Query().Get("reply_to") != "msg-synthetic" || back.Query().Get("kind") != "reply" || back.Query().Has("sent") {

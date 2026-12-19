@@ -1967,6 +1967,16 @@
        ]
       },
       "description": "What to do with the panel"
+     },
+     {
+      "name": "Idempotency-Key",
+      "in": "header",
+      "required": false,
+      "description": "Optional: send the same key again to repeat a layout change without making it twice",
+      "schema": {
+       "type": "string",
+       "maxLength": 200
+      }
      }
     ],
     "requestBody": {
@@ -2024,6 +2034,16 @@
        ]
       },
       "description": "The screen: inbox (Mail), unfiled (Unfiled email), accounts (Mail accounts), matter (a matter's Mail tab), compose (New email), message (one message), or file (File email)"
+     },
+     {
+      "name": "Idempotency-Key",
+      "in": "header",
+      "required": false,
+      "description": "Optional: send the same key again to repeat a layout change without making it twice",
+      "schema": {
+       "type": "string",
+       "maxLength": 200
+      }
      }
     ],
     "requestBody": {
@@ -2097,6 +2117,16 @@
        "type": "string"
       },
       "description": "A setup id from getEmailScreenLayout's reset_options; the last one is the standard layout, the screen as it ships"
+     },
+     {
+      "name": "Idempotency-Key",
+      "in": "header",
+      "required": false,
+      "description": "Optional: send the same key again to repeat a layout change without making it twice",
+      "schema": {
+       "type": "string",
+       "maxLength": 200
+      }
      }
     ],
     "responses": {
@@ -2147,6 +2177,16 @@
        "type": "string"
       },
       "description": "A setup id from getEmailScreenLayout's reset_options; the last one is the standard layout, the screen as it ships"
+     },
+     {
+      "name": "Idempotency-Key",
+      "in": "header",
+      "required": false,
+      "description": "Optional: send the same key again to repeat a layout change without making it twice",
+      "schema": {
+       "type": "string",
+       "maxLength": 200
+      }
      }
     ],
     "responses": {
@@ -2197,6 +2237,16 @@
        "type": "string"
       },
       "description": "A setup id from getEmailScreenLayout's reset_options; the last one is the standard layout, the screen as it ships"
+     },
+     {
+      "name": "Idempotency-Key",
+      "in": "header",
+      "required": false,
+      "description": "Optional: send the same key again to repeat a layout change without making it twice",
+      "schema": {
+       "type": "string",
+       "maxLength": 200
+      }
      }
     ],
     "responses": {
@@ -2247,6 +2297,16 @@
        "type": "string"
       },
       "description": "A setup id from getEmailScreenLayout's reset_options; the last one is the standard layout, the screen as it ships"
+     },
+     {
+      "name": "Idempotency-Key",
+      "in": "header",
+      "required": false,
+      "description": "Optional: send the same key again to repeat a layout change without making it twice",
+      "schema": {
+       "type": "string",
+       "maxLength": 200
+      }
      }
     ],
     "requestBody": {
@@ -2316,6 +2376,16 @@
        "type": "string"
       },
       "description": "A setup id from getEmailScreenLayout's reset_options; the last one is the standard layout, the screen as it ships"
+     },
+     {
+      "name": "Idempotency-Key",
+      "in": "header",
+      "required": false,
+      "description": "Optional: send the same key again to repeat a layout change without making it twice",
+      "schema": {
+       "type": "string",
+       "maxLength": 200
+      }
      }
     ],
     "responses": {
@@ -2357,6 +2427,16 @@
        ]
       },
       "description": "The screen: inbox (Mail), unfiled (Unfiled email), accounts (Mail accounts), matter (a matter's Mail tab), compose (New email), message (one message), or file (File email)"
+     },
+     {
+      "name": "Idempotency-Key",
+      "in": "header",
+      "required": false,
+      "description": "Optional: send the same key again to repeat a layout change without making it twice",
+      "schema": {
+       "type": "string",
+       "maxLength": 200
+      }
      }
     ],
     "requestBody": {
@@ -2414,6 +2494,16 @@
        ]
       },
       "description": "The screen: inbox (Mail), unfiled (Unfiled email), accounts (Mail accounts), matter (a matter's Mail tab), compose (New email), message (one message), or file (File email)"
+     },
+     {
+      "name": "Idempotency-Key",
+      "in": "header",
+      "required": false,
+      "description": "Optional: send the same key again to repeat a layout change without making it twice",
+      "schema": {
+       "type": "string",
+       "maxLength": 200
+      }
      }
     ],
     "requestBody": {
@@ -2501,7 +2591,7 @@
      },
      "code": {
       "type": "string",
-      "description": "Problem code, such as not_found, forbidden, validation_failed, unauthenticated, layout_limit, or unavailable"
+      "description": "Problem code, such as not_found, forbidden, validation_failed, unauthenticated, conflict (a setup name already in use), idempotency_conflict (an Idempotency-Key sent again with a different body), scope_denied (a layouts permission the firm hasn't approved), layout_limit, or unavailable (also when Togavsu can't be reached to check the context token)"
      },
      "detail": {
       "type": "string"

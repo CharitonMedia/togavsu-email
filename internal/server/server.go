@@ -214,7 +214,14 @@ func (s *Server) viewer(r *http.Request) (Viewer, error) {
 	}
 	vi, err := s.Core.VerifyContext(r.Context(), tok)
 	if err != nil {
-		return Viewer{}, errNoContext
+		// Only the core's refusal of the token is a missing viewer. A core that can't be
+		// reached, or fails with a 5xx, is an outage: the module's "unavailable" answer,
+		// so an agent retries instead of asking for a new token.
+		if st := coreapi.StatusOf(err); st >= http.StatusBadRequest && st < http.StatusInternalServerError {
+			return Viewer{}, errNoContext
+		}
+		s.log().Warn("email: the context check failed", "err", err)
+		return Viewer{}, errNoCore
 	}
 	v := Viewer{ViewerInfo: vi, Token: tok}
 	if vi.MatterID != nil {

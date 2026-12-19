@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/CharitonMedia/togavsu/pkg/modulekit"
+
+	"github.com/CharitonMedia/togavsu-email/internal/coreapi"
 )
 
 // Agent endpoints for screen layouts. Each Customize action on a screen (move, hide,
@@ -111,7 +113,7 @@ func (s *Server) layoutEndpoint(call layoutCall) handler {
 				return err
 			}
 		}
-		rec := &coreAnswer{}
+		rec := &coreAnswer{key: r.Header.Get(coreapi.IdemHeader)}
 		lc := s.layoutClient()
 		lc.HTTP = rec.client(s.Core.HTTP)
 		if err := call(lc, r, v.Token, page, b); err != nil {
@@ -136,13 +138,24 @@ var layoutErrors = map[string]struct {
 	"not_found":       {http.StatusNotFound, "not_found"},
 	"layout_limit":    {http.StatusConflict, "layout_limit"},
 	"unauthenticated": {http.StatusUnauthorized, "unauthenticated"},
+	// A setup saved or renamed to a name the viewer already uses.
+	"conflict": {http.StatusConflict, "conflict"},
+	// An Idempotency-Key used before with a different body.
+	"idempotency_conflict": {http.StatusConflict, "idempotency_conflict"},
+	// The module lacks a layouts permission the firm hasn't approved.
+	"scope_denied": {http.StatusForbidden, "scope_denied"},
 }
 
 // layoutRefusal is a refused layout call in the module's error shape, with the core's
 // message (raw is the core's answer), which is written for the person. A failure with no
-// layout code, such as a core that can't be reached, is the module's usual error.
+// code at all, such as a core that can't be reached or one that failed without saying
+// why, is the module's usual "unavailable" answer.
 func layoutRefusal(err error, raw []byte) error {
-	e, ok := layoutErrors[modulekit.Code(err)]
+	code := modulekit.Code(err)
+	if code == "" {
+		return errNoCore
+	}
+	e, ok := layoutErrors[code]
 	if !ok {
 		return err
 	}
@@ -162,8 +175,12 @@ func layoutRefusal(err error, raw []byte) error {
 }
 
 // coreAnswer keeps the body of the core's last answer, so the endpoint can send it on
-// as the core wrote it.
-type coreAnswer struct{ body []byte }
+// as the core wrote it. key is the caller's Idempotency-Key, passed on to the core so a
+// retried write is replayed there and not made twice.
+type coreAnswer struct {
+	body []byte
+	key  string
+}
 
 func (a *coreAnswer) client(base *http.Client) *http.Client {
 	c := http.Client{}
@@ -175,6 +192,10 @@ func (a *coreAnswer) client(base *http.Client) *http.Client {
 		next = http.DefaultTransport
 	}
 	c.Transport = roundTrip(func(req *http.Request) (*http.Response, error) {
+		if a.key != "" && req.Method != http.MethodGet {
+			req = req.Clone(req.Context())
+			req.Header.Set(coreapi.IdemHeader, a.key)
+		}
 		res, err := next.RoundTrip(req)
 		if err != nil {
 			return nil, err
