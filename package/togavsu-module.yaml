@@ -396,7 +396,7 @@ help:
           **Attorney only**.
         - **Defer** moves the message to a Review-Later folder in the mailbox. Deferred rows
           show under the **Deferred** filter, where **Restore** brings them back.
-        - **Defer all** defers every row in view after you confirm the count.
+        - **Defer all** defers every row in view after you tick the box that names the count.
         - **Dismiss** needs a reason. It deletes the message from a filing account and marks
           it read on a court account. A personal account's copy stays as it was.
         - **Retry** reads an error row again.
@@ -546,6 +546,10 @@ help:
         - A layout change takes an optional `Idempotency-Key` header: send the same key
           again to retry it without making it twice.
         - When Togavsu can't be reached, even to check the context token, the answer is
-          `unavailable` (503). Try again.
+          `unavailable` (503). Try again. When Togavsu is busy, the answer is
+          `rate_limited` (429). Wait a moment and try again.
         - New email holds **Send** while the Recipients, Subject and matter, or Message panel
-          is hidden, so nothing goes out that the person can't see.
+          is hidden, so nothing goes out that the person can't see. Files ticked before the
+          Attachments panel was hidden are named next to Send and go with the email.
+        - What you typed in New email, and an Attorney only tick in File email, stay when
+          you change the layout.

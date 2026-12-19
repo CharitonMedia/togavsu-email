@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -116,7 +117,11 @@ func (s *Server) layoutEndpoint(call layoutCall) handler {
 		rec := &coreAnswer{key: r.Header.Get(coreapi.IdemHeader)}
 		lc := s.layoutClient()
 		lc.HTTP = rec.client(s.Core.HTTP)
-		if err := call(lc, r, v.Token, page, b); err != nil {
+		// A core that takes the call and never answers gets layoutWait, then the agent
+		// gets the module's "unavailable" answer to retry.
+		ctx, cancel := context.WithTimeout(r.Context(), layoutWait)
+		defer cancel()
+		if err := call(lc, r.WithContext(ctx), v.Token, page, b); err != nil {
 			return layoutRefusal(err, rec.body)
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -144,6 +149,8 @@ var layoutErrors = map[string]struct {
 	"idempotency_conflict": {http.StatusConflict, "idempotency_conflict"},
 	// The module lacks a layouts permission the firm hasn't approved.
 	"scope_denied": {http.StatusForbidden, "scope_denied"},
+	// The core's per-token request limit: try again shortly.
+	"rate_limited": {http.StatusTooManyRequests, "rate_limited"},
 }
 
 // layoutRefusal is a refused layout call in the module's error shape, with the core's

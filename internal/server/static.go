@@ -5,15 +5,16 @@ import (
 	"net/http"
 )
 
-// app.js: the frames' small script. Pages work as plain forms without it; it adds the
-// Defer all confirmation, opens OAuth consent pages in their own window (sending the
-// page's frame CSRF token with that JSON post), and keeps a New email draft across a
-// layout change.
+// app.js: the frames' small script. Pages work as plain forms without it; it opens
+// OAuth consent pages in their own window (sending the page's frame CSRF token with that
+// JSON post), and keeps what was typed across a layout change. The staff frame is
+// sandboxed without same-origin and without modals, so the script uses no browser
+// storage and no confirm dialog: the typed fields go to the module with the layout
+// change, and the module draws them back (keep.go).
 const appScript = `(function () {
   "use strict";
   document.addEventListener("submit", function (e) {
     var f = e.target;
-    if (f.dataset.confirm && !window.confirm(f.dataset.confirm)) { e.preventDefault(); return; }
     if (f.hasAttribute("data-oauth")) {
       e.preventDefault();
       var body = {}; new FormData(f).forEach(function (v, k) { body[k] = v; });
@@ -25,62 +26,57 @@ const appScript = `(function () {
     var id = e.target.getAttribute && e.target.getAttribute("data-oauth-reconnect");
     if (id) { start({ account_id: id }); }
   });
-  // New email: a layout change (Customize, Done, opening a setup, a panel's buttons)
-  // loads the page again from its address, which would drop what was typed. Just before
-  // it does, the draft goes into this tab's session storage (cleared when the tab closes)
-  // and comes back when the page opens again; Send clears it. Fields of a hidden panel
-  // stay kept until the panel is shown. Where the browser allows no storage, the page
-  // asks before it drops a changed draft.
-  var compose = document.getElementById("compose-form");
-  if (compose) { keepDraft(compose); }
-  function keepDraft(form) {
-    var slot = "togavsu-email-draft", where = form.getAttribute("data-draft") || "";
-    var store = null;
-    try { store = window.sessionStorage; store.getItem(slot); } catch (err) { store = null; }
-    function key(el) { return el.type === "checkbox" ? el.name + "=" + el.value : el.name; }
-    function read(el) { return el.type === "checkbox" ? el.checked : el.value; }
-    function fields() { return document.querySelectorAll('[form="compose-form"][name]'); }
-    var initial = {}, kept = {}, list = fields(), i;
-    for (i = 0; i < list.length; i++) { initial[key(list[i])] = read(list[i]); }
-    if (store) {
-      try {
-        var saved = JSON.parse(store.getItem(slot) || "null");
-        if (saved && saved.where === where && saved.values) { kept = saved.values; }
-        store.removeItem(slot);
-      } catch (err) { kept = {}; }
-    }
-    for (i = 0; i < list.length; i++) {
-      var k = key(list[i]);
-      if (Object.prototype.hasOwnProperty.call(kept, k)) {
-        if (list[i].type === "checkbox") { list[i].checked = kept[k] === true; } else { list[i].value = kept[k]; }
+  // New email and File email: a layout change (Customize, Done, opening a setup, a
+  // panel's buttons) loads the page again from its address, which would drop what was
+  // typed. Each field marked data-keep goes with the change as keep.<name>: added to a
+  // layout form as it is sent, or, for the Customize and Done links, sent in a small
+  // form to /layout/keep that then opens the link. A kept field whose panel is hidden
+  // comes back as a carrier (data-carry) and goes on with the next change.
+  var box = document.getElementById("layout-keep");
+  if (box) { keepAcross(box); }
+  function keepAcross(box) {
+    function values() {
+      var out = {}, list = document.querySelectorAll("[data-keep]"), i, el, name;
+      for (i = 0; i < list.length; i++) {
+        el = list[i]; name = el.getAttribute("data-keep");
+        if (el.hasAttribute("data-carry") && !Object.prototype.hasOwnProperty.call(out, name)) { out[name] = el.value; }
       }
-    }
-    function current() {
-      var out = {}, now = fields(), changed = false, j;
-      for (var name in kept) { if (Object.prototype.hasOwnProperty.call(kept, name)) { out[name] = kept[name]; changed = true; } }
-      for (j = 0; j < now.length; j++) {
-        var v = read(now[j]);
-        out[key(now[j])] = v;
-        if (initial[key(now[j])] !== v) { changed = true; }
+      for (i = 0; i < list.length; i++) {
+        el = list[i]; name = el.getAttribute("data-keep");
+        if (!el.hasAttribute("data-carry")) { out[name] = el.type === "checkbox" ? (el.checked ? "1" : "") : el.value; }
       }
-      return changed ? out : null;
+      return out;
     }
-    function leaving(e) {
-      var values = current();
-      if (!values) { return; }
-      if (store) {
-        try { store.setItem(slot, JSON.stringify({ where: where, values: values })); return; } catch (err) { /* asks below */ }
-      }
-      if (!window.confirm("This email isn't sent. Changing the layout clears what you typed. Change it anyway?")) { e.preventDefault(); }
+    function put(form, name, value) {
+      var input = document.createElement("input");
+      input.type = "hidden"; input.name = name; input.value = value;
+      form.appendChild(input);
+    }
+    function add(form) {
+      var vals = values();
+      put(form, "keep_page", box.getAttribute("data-page") || "");
+      put(form, "keep_where", box.getAttribute("data-where") || "");
+      for (var name in vals) { if (Object.prototype.hasOwnProperty.call(vals, name)) { put(form, "keep." + name, vals[name]); } }
     }
     document.addEventListener("submit", function (e) {
       var f = e.target;
-      if (f === form) { if (store) { try { store.removeItem(slot); } catch (err) { /* nothing kept */ } } return; }
-      if ((f.getAttribute("action") || "").indexOf("/layout/") >= 0) { leaving(e); }
+      if ((f.getAttribute("action") || "").indexOf("/layout/") >= 0) { add(f); }
     });
     document.addEventListener("click", function (e) {
       var a = e.target && e.target.closest ? e.target.closest("#edit-layout, #edit-done") : null;
-      if (a) { leaving(e); }
+      if (!a) { return; }
+      var href = a.getAttribute("href") || "";
+      var held = document.querySelector('input[name="context"]');
+      var ctx = new URLSearchParams(href.split("?")[1] || "").get("context") || (held ? held.value : "");
+      var csrf = document.querySelector('input[name="csrf"]');
+      if (!ctx) { return; }
+      e.preventDefault();
+      var f = document.createElement("form");
+      f.method = "post"; f.action = box.getAttribute("data-action");
+      put(f, "context", ctx); put(f, "csrf", csrf ? csrf.value : ""); put(f, "next", href);
+      add(f);
+      document.body.appendChild(f);
+      f.submit();
     });
   }
   function start(body) {

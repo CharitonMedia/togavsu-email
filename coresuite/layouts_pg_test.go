@@ -19,6 +19,7 @@ import (
 var (
 	panelAttr = regexp.MustCompile(`data-panel="([a-z-]+)"`)
 	backField = regexp.MustCompile(`name="back" value="(/m/email/[^"]*)"`)
+	keepAttr  = regexp.MustCompile(`id="layout-keep" hidden data-page="([a-z]+)" data-where="([^"]*)"`)
 )
 
 // drawnPanels is a screen's panel order: the main column, "|", the side column.
@@ -43,7 +44,7 @@ func TestEmailScreensArrangePerPerson(t *testing.T) {
 	list := k.user(coretest.Staff).Do(http.MethodGet, "/api/v1/layout-pages?limit=200", nil)
 	for _, page := range []string{"inbox", "unfiled", "accounts", "matter", "compose", "message", "file"} {
 		if !strings.Contains(list.Body, `"id":"`+modulekit.LayoutPageID(email.ID, page)+`"`) {
-			t.Fatalf("page %s is not listed: %s", page, list.Body)
+			t.Fatalf("page %s is not listed (status %d)", page, list.Code)
 		}
 	}
 
@@ -51,7 +52,7 @@ func TestEmailScreensArrangePerPerson(t *testing.T) {
 		t.Helper()
 		r := k.page(who, http.MethodGet, path, nil)
 		if r.Code != http.StatusOK {
-			t.Fatalf("%s as %s: %d %s", path, who, r.Code, r.Body)
+			t.Fatalf("%s as %s: %d", path, who, r.Code)
 		}
 		return r.Body
 	}
@@ -66,7 +67,7 @@ func TestEmailScreensArrangePerPerson(t *testing.T) {
 	} {
 		body := open(coretest.Staff, path)
 		if got := drawnPanels(body); got != want || !strings.Contains(body, `class="page-setups"`) || !strings.Contains(body, "Showing Standard layout") {
-			t.Fatalf("%s: drew %q, want %q: %s", path, got, want, body)
+			t.Fatalf("%s: drew %q, want %q (setup bar: %v)", path, got, want, strings.Contains(body, `class="page-setups"`))
 		}
 	}
 	if got := drawnPanels(open(coretest.Admin, "/accounts")); got != "accounts connect connect-imap notices outlook|" {
@@ -74,7 +75,7 @@ func TestEmailScreensArrangePerPerson(t *testing.T) {
 	}
 	r := k.user(coretest.Staff).Do(http.MethodGet, "/m/"+email.ID+"/matter?context="+url.QueryEscape(k.token(coretest.Staff, k.Open)), nil)
 	if r.Code != http.StatusOK || drawnPanels(r.Body) != "threads actions|" {
-		t.Fatalf("matter mail: %d %q %s", r.Code, drawnPanels(r.Body), r.Body)
+		t.Fatalf("matter mail: %d %q", r.Code, drawnPanels(r.Body))
 	}
 
 	// Staff customize the inbox in the frame: hide Folders, then show it below Messages.
@@ -82,18 +83,18 @@ func TestEmailScreensArrangePerPerson(t *testing.T) {
 		t.Helper()
 		m := backField.FindStringSubmatch(body)
 		if m == nil {
-			t.Fatalf("no back field: %s", body)
+			t.Fatalf("no back field (panels %q)", drawnPanels(body))
 		}
 		form.Set("context", k.token(coretest.Staff, ""))
 		form.Set("back", html.UnescapeString(m[1]))
 		r := k.page(coretest.Staff, http.MethodPost, "/layout/"+action, form)
 		if r.Code != http.StatusSeeOther || !strings.HasPrefix(r.Loc, "/m/"+email.ID+"/inbox?") {
-			t.Fatalf("%s: %d %s %s", action, r.Code, r.Loc, r.Body)
+			t.Fatalf("%s: %d to %s", action, r.Code, strings.SplitN(r.Loc, "?", 2)[0])
 		}
 	}
 	body := open(coretest.Staff, "/inbox?edit=1")
 	if !strings.Contains(body, `aria-label="Hide: Folders"`) || !strings.Contains(body, `id="hidden-panels"`) {
-		t.Fatalf("customize buttons missing: %s", body)
+		t.Fatalf("customize buttons missing (panels %q)", drawnPanels(body))
 	}
 	post(body, "panel", url.Values{"page": {"inbox"}, "panel": {"folders"}, "op": {"hide"}, "edit": {"1"}})
 	if got := drawnPanels(open(coretest.Staff, "/inbox")); got != "messages|" {
@@ -123,6 +124,38 @@ func TestEmailScreensArrangePerPerson(t *testing.T) {
 	}
 	if got := drawnPanels(open(coretest.Staff, "/unfiled")); got != "filters queue|" {
 		t.Fatalf("staff unfiled changed by the attorney's write: %q", got)
+	}
+
+	// New email typed, then a layout change through the real core: the page script adds
+	// the typed fields to a panel's form, or sends them to /layout/keep ahead of
+	// Customize and Done, and the screen draws them back once.
+	compose := open(coretest.Staff, "/compose?edit=1")
+	kb, bf := keepAttr.FindStringSubmatch(compose), backField.FindStringSubmatch(compose)
+	if kb == nil || bf == nil {
+		t.Fatal("New email draws no keep box or no way back")
+	}
+	for _, tc := range []struct {
+		action string
+		form   url.Values
+	}{
+		{"panel", url.Values{"page": {"compose"}, "panel": {"subject"}, "op": {"down"}, "edit": {"1"}, "back": {html.UnescapeString(bf[1])}}},
+		{"keep", url.Values{"next": {"/m/" + email.ID + "/compose?edit=1"}}},
+	} {
+		draft := "Draft through the core, " + tc.action
+		tc.form.Set("context", k.token(coretest.Staff, ""))
+		tc.form.Set("keep_page", kb[1])
+		tc.form.Set("keep_where", html.UnescapeString(kb[2]))
+		tc.form.Set("keep.body", draft)
+		r := k.page(coretest.Staff, http.MethodPost, "/layout/"+tc.action, tc.form)
+		if r.Code != http.StatusSeeOther || !strings.HasPrefix(r.Loc, "/m/"+email.ID+"/compose?") {
+			t.Fatalf("%s with a draft: %d to %s", tc.action, r.Code, strings.SplitN(r.Loc, "?", 2)[0])
+		}
+		if !strings.Contains(open(coretest.Staff, "/compose"), ">"+draft+"</textarea>") {
+			t.Fatalf("%s: the draft did not come back", tc.action)
+		}
+		if strings.Contains(open(coretest.Staff, "/compose"), draft) {
+			t.Fatalf("%s: the draft came back twice", tc.action)
+		}
 	}
 }
 
@@ -154,7 +187,7 @@ func TestEmailLayoutSetupsThroughAgentEndpoints(t *testing.T) {
 		var a layoutAnswer
 		_ = json.Unmarshal([]byte(r.Body), &a)
 		if r.Code != want {
-			t.Fatalf("%s %s as %s: %d, want %d: %s", method, path, who, r.Code, want, r.Body)
+			t.Fatalf("%s %s as %s: %d, want %d", method, path, who, r.Code, want)
 		}
 		return a
 	}
@@ -162,7 +195,7 @@ func TestEmailLayoutSetupsThroughAgentEndpoints(t *testing.T) {
 		t.Helper()
 		r := k.page(who, http.MethodGet, path, nil)
 		if r.Code != http.StatusOK {
-			t.Fatalf("%s as %s: %d %s", path, who, r.Code, r.Body)
+			t.Fatalf("%s as %s: %d", path, who, r.Code)
 		}
 		return drawnPanels(r.Body)
 	}

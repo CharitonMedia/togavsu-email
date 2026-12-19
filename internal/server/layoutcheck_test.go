@@ -222,83 +222,80 @@ func TestSidePanelsWithEmptyMain(t *testing.T) {
 	}
 }
 
-// draftHarness runs app.js against a small stand-in for the page, in node: it types in
-// New email, changes the layout, opens the page again, and checks the draft came back.
+// draftHarness runs app.js in node against a small stand-in for a New email page in the
+// staff frame's sandbox: no same-origin, so touching sessionStorage throws, and no
+// modals, so confirm is counted and answers false. It types, changes the layout by a
+// panel's form and by Customize, and checks what goes with each change.
 const draftHarness = `
 const vm = require("vm"), fs = require("fs");
 const script = fs.readFileSync(process.argv[2], "utf8");
-function el(attrs) {
-  return Object.assign({ type: "", name: "", value: "", checked: false, id: "", dataset: {},
+function el(tag, attrs) {
+  const e = Object.assign({ tagName: tag, type: "", name: "", value: "", checked: false, id: "", children: [], submitted: 0,
     getAttribute(n) { return n in this.attrs ? this.attrs[n] : null; }, hasAttribute(n) { return n in this.attrs; },
-    closest(sel) { return this.id && sel.split(",").some((s) => s.trim() === "#" + this.id) ? this : null; } }, attrs, { attrs });
+    setAttribute(n, v) { this.attrs[n] = v; },
+    appendChild(c) { this.children.push(c); return c; },
+    submit() { this.submitted++; },
+    closest(sel) { return this.id && sel.split(",").some((s) => s.trim() === "#" + this.id) ? this : null; } }, attrs, { attrs: Object.assign({}, attrs) });
+  return e;
 }
-function store() {
-  const m = {};
-  return { getItem: (k) => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); }, removeItem: (k) => { delete m[k]; }, m };
-}
-// page builds one New email page, as the server draws it, and runs the script on it.
-function page(storage, where, opts) {
-  opts = opts || {};
-  const listeners = {};
-  const form = el({ id: "compose-form", "data-draft": where });
-  const fields = [el({ name: "to", value: "client@example.test", form: "compose-form" }), el({ name: "body", value: "Signature", form: "compose-form" }),
-    el({ name: "file_ids[]", value: "f-1", type: "checkbox", form: "compose-form" })];
-  if (opts.bcc) fields.push(el({ name: "bcc", value: "", form: "compose-form" }));
-  const layoutForm = el({ action: "/m/email/layout/panel" });
-  const done = el({ id: "edit-done" });
-  let asked = 0;
-  const win = { location: { search: "" }, confirm: () => { asked++; return !!opts.confirm; }, alert() {}, open() {} };
-  Object.defineProperty(win, "sessionStorage", { get() { if (!storage) throw new Error("denied"); return storage; } });
-  const doc = { getElementById: (id) => (id === "compose-form" ? form : null),
-    querySelectorAll: (sel) => (sel.indexOf("compose-form") >= 0 ? fields : []), querySelector: () => null,
-    addEventListener: (type, fn) => { (listeners[type] = listeners[type] || []).push(fn); } };
-  vm.runInNewContext(script, { window: win, document: doc, URLSearchParams, fetch() {} });
-  const fire = (type, target) => { const ev = { target, prevented: false, preventDefault() { this.prevented = true; } }; (listeners[type] || []).forEach((f) => f(ev)); return ev; };
-  const get = (name) => fields.find((f) => f.name === name);
-  return { fire, get, form, layoutForm, done, asked: () => asked };
-}
+const listeners = {};
+let modals = 0;
+const win = { location: { search: "" }, confirm: () => { modals++; return false; }, alert() { modals++; }, open() {} };
+Object.defineProperty(win, "sessionStorage", { get() { throw new Error("SecurityError: sandboxed"); } });
+Object.defineProperty(win, "localStorage", { get() { throw new Error("SecurityError: sandboxed"); } });
+const box = el("div", { id: "layout-keep", "data-page": "compose", "data-where": "reply msg-1 m-1", "data-action": "/m/email/layout/keep" });
+const fields = [
+  el("input", { "data-keep": "to", value: "client@example.test" }),
+  el("textarea", { "data-keep": "body", value: "Signature" }),
+  el("input", { "data-keep": "file:f-1", type: "checkbox" }),
+  el("input", { "data-keep": "file:f-2", type: "checkbox", checked: true }),
+  // A field of a hidden panel, kept from the last change, and a carrier the drawn field wins over.
+  el("input", { "data-keep": "bcc", "data-carry": "1", value: "copy@example.test" }),
+  el("input", { "data-keep": "body", "data-carry": "1", value: "Old text" }),
+];
+const csrf = el("input", { name: "csrf", value: "frame-csrf" });
+const created = [];
+const body = el("body", {});
+const doc = { body,
+  getElementById: (id) => (id === "layout-keep" ? box : null),
+  querySelectorAll: (sel) => (sel === "[data-keep]" ? fields : []),
+  querySelector: (sel) => (sel.indexOf("csrf") >= 0 ? csrf : null),
+  createElement: (tag) => { const e = el(tag, {}); created.push(e); return e; },
+  addEventListener: (type, fn) => { (listeners[type] = listeners[type] || []).push(fn); } };
+vm.runInNewContext(script, { window: win, document: doc, URLSearchParams, fetch() {} });
+const fire = (type, target) => { const ev = { target, prevented: false, preventDefault() { this.prevented = true; } }; (listeners[type] || []).forEach((f) => f(ev)); return ev; };
+const sent = (form) => Object.fromEntries(form.children.map((c) => [c.name, c.value]));
 function check(ok, msg) { if (!ok) { console.error(msg); process.exit(1); } }
-const s = store(), where = "reply msg-1 m-1";
-// Typed, then a panel button: the draft is kept and comes back on the next page.
-let p = page(s, where, { bcc: true });
-p.get("body").value = "Draft text"; p.get("file_ids[]").checked = true; p.get("bcc").value = "copy@example.test";
-check(!p.fire("submit", p.layoutForm).prevented, "a layout change was stopped");
-check(s.m["togavsu-email-draft"], "nothing was kept");
-// The Bcc field's panel is hidden on the next page: its value stays kept.
-p = page(s, where);
-check(p.get("body").value === "Draft text" && p.get("file_ids[]").checked === true, "the draft did not come back");
-check(!s.m["togavsu-email-draft"], "the kept draft was not taken off on load");
-p.fire("click", p.done);
-p = page(s, where, { bcc: true });
-check(p.get("bcc").value === "copy@example.test" && p.get("body").value === "Draft text", "a hidden panel's field was lost");
-// Another email does not take this draft.
-p.fire("click", p.done);
-p = page(s, "quick  ");
-check(p.get("body").value === "Signature", "a draft came back on another email");
-// Send clears the draft.
-p = page(s, where);
-s.setItem("togavsu-email-draft", JSON.stringify({ where: where, values: { body: "Old" } }));
-p.fire("submit", p.form);
-check(!s.m["togavsu-email-draft"], "Send left the draft kept");
-// An unchanged page keeps nothing.
-p = page(s, "quick  ");
-p.fire("click", p.done);
-check(!s.m["togavsu-email-draft"], "an unchanged page kept a draft");
-// No storage: a changed draft asks first, and No stays on the page.
-p = page(null, where);
-p.fire("click", p.done);
-check(p.asked() === 0, "asked with nothing typed");
-p.get("body").value = "Draft text";
-check(p.fire("click", p.done).prevented && p.asked() === 1, "did not ask before dropping the draft");
-p = page(null, where, { confirm: true });
-p.get("to").value = "other@example.test";
-check(!p.fire("submit", p.layoutForm).prevented, "Yes did not change the layout");
+// Typed, then a panel's button: the typed fields go with the layout form.
+fields[1].value = "Draft text"; fields[2].checked = true; fields[3].checked = false;
+const layoutForm = el("form", { action: "/m/email/layout/panel" });
+check(!fire("submit", layoutForm).prevented, "a layout change was stopped");
+let got = sent(layoutForm);
+check(got.keep_page === "compose" && got.keep_where === "reply msg-1 m-1", "the form does not name the screen and email");
+check(got["keep.to"] === "client@example.test" && got["keep.body"] === "Draft text", "the typed text did not go with the change");
+check(got["keep.file:f-1"] === "1" && got["keep.file:f-2"] === "", "the ticks did not go with the change");
+check(got["keep.bcc"] === "copy@example.test", "a hidden panel's kept field did not go on");
+// Send is not a layout change: nothing is added to it.
+const send = el("form", { action: "/m/email/api/send", id: "compose-form" });
+fire("submit", send);
+check(send.children.length === 0, "Send carried kept fields");
+// Customize is a link: the script sends the fields in a small form, then opens the link.
+const customize = el("a", { id: "edit-layout", href: "/m/email/compose?context=ctx-fresh&edit=1" });
+const ev = fire("click", customize);
+const keep = created.find((c) => c.tagName === "form");
+check(ev.prevented && keep && keep.submitted === 1, "Customize did not send the draft first");
+got = sent(keep);
+check(keep.method === "post" && keep.action === "/m/email/layout/keep", "the keep form goes to the wrong place");
+check(got.context === "ctx-fresh" && got.csrf === "frame-csrf" && got.next === customize.attrs.href, "the keep form lacks its sign-in or its way on");
+check(got["keep.body"] === "Draft text" && got["keep.bcc"] === "copy@example.test", "the keep form lacks the draft");
+check(modals === 0, "the script used a dialog the sandbox blocks");
 console.log("ok");
 `
 
 // New email keeps what was typed across a layout change (Customize, Done, a setup, a
-// panel's buttons), and asks first where the browser allows no storage. Runs the page
-// script in node; skipped where node isn't installed.
+// panel's buttons) in the staff frame's sandbox, which allows no browser storage and no
+// dialogs. Runs the page script in node; skipped where node isn't installed. The module
+// side (keeping and drawing back) is TestComposeDraftKeptAcrossLayoutChange.
 func TestComposeDraftSurvivesLayoutChange(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -316,22 +313,37 @@ func TestComposeDraftSurvivesLayoutChange(t *testing.T) {
 	if err != nil || strings.TrimSpace(string(out)) != "ok" {
 		t.Fatalf("draft harness: %v: %s", err, out)
 	}
-	// The page names the email the draft belongs to.
+	if strings.Contains(appScript, "sessionStorage") || strings.Contains(appScript, "confirm(") {
+		t.Fatal("app.js uses browser storage or a confirm dialog, which the staff frame blocks")
+	}
+}
+
+// Files chosen before the Attachments panel was hidden are still sent, so the screen
+// names them next to Send.
+func TestHiddenAttachmentsNamedNextToSend(t *testing.T) {
 	c, s := newLayoutAPICore(t)
-	raw, _ := json.Marshal(declaredArrangement(pageCompose))
+	a := declaredArrangement(pageCompose)
+	for i := range a.Panels {
+		a.Panels[i].Hidden = a.Panels[i].ID == "attach"
+	}
+	raw, _ := json.Marshal(a)
 	c.answer = string(raw)
 	sc := s.screen(httptest.NewRequest("GET", "/compose", nil), c.viewTok, pageCompose)
+	files := []coreapi.File{{ID: "f-1", Name: "Engagement letter.pdf"}, {ID: "f-2", Name: "Intake.pdf"}}
 	var buf bytes.Buffer
-	if err := composeTpl.ExecuteTemplate(&buf, "page", map[string]any{"Ctx": c.viewTok, "L": sc, "Kind": "reply", "ReplyTo": "msg-1"}); err != nil {
+	if err := composeTpl.ExecuteTemplate(&buf, "page", map[string]any{"Ctx": c.viewTok, "L": sc, "Files": files, "HiddenFiles": files[:one]}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(buf.String(), `id="compose-form" data-draft="reply msg-1 "`) {
-		t.Fatal("the compose form does not name its draft")
+	body := buf.String()
+	if !strings.Contains(body, "Attached: Engagement letter.pdf. The Attachments panel is hidden.") ||
+		!strings.Contains(body, `<input type="hidden" name="file_ids[]" value="f-1" form="compose-form">`) || strings.Contains(body, `value="f-2" form="compose-form">`) {
+		t.Fatal("the chosen files of the hidden panel are not named next to Send, or not sent")
 	}
 }
 
 // With the waiting list hidden, Defer all says it moves every message in that list, and
-// its confirmation names the count.
+// the person ticks a box naming the count before it goes: the sandboxed frame can't show
+// a confirm dialog.
 func TestDeferAllSaysWhatItMovesWhenListHidden(t *testing.T) {
 	c, s := newLayoutAPICore(t)
 	draw := func(hidden bool) string {
@@ -352,7 +364,102 @@ func TestDeferAllSaysWhatItMovesWhenListHidden(t *testing.T) {
 		t.Fatal("the hidden-list note shows with the list shown")
 	}
 	body := draw(true)
-	if !strings.Contains(body, "The Waiting mail list is hidden. Defer all moves all 3 messages in it.") || !strings.Contains(body, `data-confirm="Defer all 3 waiting messages? They move to the Review-Later folder."`) {
-		t.Fatalf("hidden list: %s", body)
+	if !strings.Contains(body, "The Waiting mail list is hidden. Defer all moves all 3 messages in it.") ||
+		!strings.Contains(body, `<input type="checkbox" name="confirmed" value="true" required> Yes, defer all 3 waiting messages. They move to the Review-Later folder.`) ||
+		strings.Contains(body, "data-confirm") {
+		t.Fatal("hidden list: Defer all does not name what it moves, or asks with a dialog")
+	}
+}
+
+// A core that verifies the viewer, then takes a layout write and never answers: the JSON
+// endpoints answer "unavailable" and the layout forms go back to the screen, each soon
+// after layoutWait.
+func TestLayoutWritesAreBounded(t *testing.T) {
+	release := make(chan struct{})
+	viewTok := testToken(t, "ctx")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/modules/email/context-tokens/verify" {
+			writeJSON(w, http.StatusOK, map[string]any{"viewer_user_id": "user-staff", "roles": []string{"staff"}})
+			return
+		}
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(release) })
+	s := &Server{Core: &coreapi.Client{Base: srv.URL, Token: testToken(t, "module"), HTTP: srv.Client()}}
+	h := s.Handler()
+	type result struct {
+		name string
+		code int
+		took time.Duration
+		ok   bool
+	}
+	calls := []func() result{}
+	for _, tc := range []struct{ method, path, body string }{
+		{"GET", "/api/layouts/compose", ""},
+		{"POST", "/api/layouts/compose/panels/attach/hide", ""},
+		{"POST", "/api/layouts/compose/setups", `{"name":"Court day"}`},
+		{"POST", "/api/layouts/compose/reset", ""},
+	} {
+		calls = append(calls, func() result {
+			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set(coreapi.ContextHeader, viewTok)
+			rec := httptest.NewRecorder()
+			start := time.Now()
+			h.ServeHTTP(rec, req)
+			var body map[string]any
+			_ = json.Unmarshal(rec.Body.Bytes(), &body)
+			return result{tc.method + " " + tc.path, rec.Code, time.Since(start), rec.Code == http.StatusServiceUnavailable && body["code"] == "unavailable"}
+		})
+	}
+	calls = append(calls, func() result {
+		f := url.Values{"context": {viewTok}, "page": {"compose"}, "back": {"/m/email/compose?context=" + viewTok}, "panel": {"attach"}, "op": {"hide"}}
+		req := httptest.NewRequest("POST", "/layout/panel", strings.NewReader(f.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rec := httptest.NewRecorder()
+		start := time.Now()
+		h.ServeHTTP(rec, req)
+		loc, _ := url.Parse(rec.Header().Get("Location"))
+		return result{"layout form", rec.Code, time.Since(start), rec.Code == http.StatusSeeOther && loc != nil && loc.Path == "/m/email/compose"}
+	})
+	out := make(chan result, len(calls))
+	for _, call := range calls {
+		go func() { out <- call() }()
+	}
+	for range calls {
+		r := <-out
+		if !r.ok || r.took > layoutWait+two*second {
+			t.Errorf("%s on a stalled core: %d after %s", r.name, r.code, r.took)
+		}
+	}
+}
+
+// The core's request limit is neither a missing sign-in nor an outage: 429
+// rate_limited, on the context check and on a layout call.
+func TestRateLimitedIsItsOwnAnswer(t *testing.T) {
+	for _, atVerify := range []bool{true, false} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/api/v1/modules/email/context-tokens/verify" && !atVerify {
+				writeJSON(w, http.StatusOK, map[string]any{"viewer_user_id": "user-staff", "roles": []string{"staff"}})
+				return
+			}
+			w.Header().Set("Retry-After", "7")
+			writeJSON(w, http.StatusTooManyRequests, map[string]any{"code": "rate_limited", "message": "rate limit exceeded"})
+		}))
+		s := &Server{Core: &coreapi.Client{Base: srv.URL, Token: testToken(t, "module"), HTTP: srv.Client()}}
+		req := httptest.NewRequest("GET", "/api/layouts/compose", nil)
+		req.Header.Set(coreapi.ContextHeader, testToken(t, "ctx"))
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, req)
+		var body map[string]any
+		_ = json.Unmarshal(rec.Body.Bytes(), &body)
+		if rec.Code != http.StatusTooManyRequests || body["code"] != "rate_limited" {
+			t.Errorf("limited at the context check %v: %d %v", atVerify, rec.Code, body["code"])
+		}
+		srv.Close()
 	}
 }

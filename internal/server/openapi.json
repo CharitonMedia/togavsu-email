@@ -2591,7 +2591,7 @@
      },
      "code": {
       "type": "string",
-      "description": "Problem code, such as not_found, forbidden, validation_failed, unauthenticated, conflict (a setup name already in use), idempotency_conflict (an Idempotency-Key sent again with a different body), scope_denied (a layouts permission the firm hasn't approved), layout_limit, or unavailable (also when Togavsu can't be reached to check the context token)"
+      "description": "Problem code, such as not_found, forbidden, validation_failed, unauthenticated, conflict (a setup name already in use), idempotency_conflict (an Idempotency-Key sent again with a different body), scope_denied (a layouts permission the firm hasn't approved), layout_limit, rate_limited (Togavsu is busy: try again shortly), or unavailable (also when Togavsu can't be reached to check the context token)"
      },
      "detail": {
       "type": "string"

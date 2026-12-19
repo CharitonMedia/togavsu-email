@@ -222,8 +222,11 @@ func (s *Server) fileDialog(w http.ResponseWriter, r *http.Request, v Viewer) er
 			return err
 		}
 	}
+	// An Attorney only choice made before a layout change comes back for the same
+	// message and matter (keep.go).
+	kept := s.kept.take(s.now(), v.UserID, pageFile, m.ID)
 	return renderFrame(w, r, fileTpl, map[string]any{"Title": "File email", "Ctx": v.Token, "M": m, "Row": row, "Q": q, "Found": found, "Lawyer": v.Lawyer(),
-		"L": s.screen(r, v.Token, pageFile), "GridClass": "even"})
+		"L": s.screen(r, v.Token, pageFile), "GridClass": "even", "Kept": kept, "Keep": keptBox{Page: pageFile, Where: m.ID, Carry: kept}})
 }
 
 func (s *Server) accountsPage(w http.ResponseWriter, r *http.Request, v Viewer) error {
@@ -522,9 +525,45 @@ func (s *Server) composePage(w http.ResponseWriter, r *http.Request, v Viewer) e
 		skip = append(skip, "attach")
 	}
 	sc := s.screen(r, v.Token, pageCompose, skip...)
+	// What the person typed before a layout change comes back (keep.go).
+	where := keepWhere(d)
+	kept := s.kept.take(s.now(), v.UserID, pageCompose, where)
+	var bcc, accountID, matterText string
+	for field, val := range kept {
+		switch field {
+		case "to":
+			d.To = val
+		case "cc":
+			d.Cc = val
+		case "bcc":
+			bcc = val
+		case "subject":
+			d.Subject = val
+		case "body":
+			d.Body = val
+		case "account_id":
+			accountID = val
+		case "matter_id":
+			matterText = val
+		}
+	}
+	chosen := map[string]bool{}
+	var hiddenFiles []coreapi.File
+	for _, f := range d.Files {
+		if kept["file:"+f.ID] == keptOn {
+			chosen[f.ID] = true
+			// Files chosen in a hidden Attachments panel are still sent, so the screen
+			// names them next to Send.
+			if !sc.Visible("attach") {
+				hiddenFiles = append(hiddenFiles, f)
+			}
+		}
+	}
 	data := map[string]any{"Title": "New email", "Heading": d.heading, "Ctx": v.Token, "Kind": d.Kind, "Key": d.IdempotencyKey,
-		"ReplyTo": d.ReplyTo, "To": d.To, "Cc": d.Cc, "Subject": d.Subject, "Body": d.Body, "Files": d.Files, "Accounts": d.Accounts,
-		"L": sc, "SendBlocked": sendBlocked(sc)}
+		"ReplyTo": d.ReplyTo, "To": d.To, "Cc": d.Cc, "Bcc": bcc, "Subject": d.Subject, "Body": d.Body, "Files": d.Files, "Accounts": d.Accounts,
+		"AccountID": accountID, "MatterText": matterText, "Chosen": chosen, "HiddenFiles": hiddenFiles,
+		"Keep": keptBox{Page: pageCompose, Where: where, Carry: kept},
+		"L":    sc, "SendBlocked": sendBlocked(sc)}
 	if d.Matter != nil {
 		data["Matter"] = d.Matter
 	}

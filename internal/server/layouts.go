@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"html/template"
 	"net/http"
 	"strings"
@@ -40,10 +41,8 @@ func (s *Server) layoutClient() modulekit.LayoutClient {
 	return modulekit.LayoutClient{Core: s.Core.Base, Token: s.Core.Token, Module: strings.TrimPrefix(ModulePrefix, "/m/"), HTTP: s.Core.HTTP}
 }
 
-// layoutForms takes the setup bar's and Customize buttons' forms.
-func (s *Server) layoutForms(w http.ResponseWriter, r *http.Request) {
-	modulekit.LayoutFormHandler(s.layoutClient()).ServeHTTP(w, r)
-}
+// errEmptyLayout is a core layout answer with no panels.
+var errEmptyLayout = errors.New("the core's layout answer has no panels")
 
 // screen is one screen's panels as the viewer arranged them.
 type screen struct {
@@ -54,8 +53,9 @@ type screen struct {
 // layoutWait is how long a screen waits for the core to answer the viewer's layout
 // before it draws the panels in the manifest's order with no setup bar. A core that takes
 // the request and never answers would otherwise hold the screen blank, because the
-// module's HTTP client has no overall timeout. It bounds only the layout read; the
-// screen's other reads keep the request's context.
+// module's HTTP client has no overall timeout. It bounds the layout read, the layout
+// form posts (keep.go) and the JSON layout endpoints (layoutapi.go); the screen's other
+// reads keep the request's context.
 const layoutWait = (two + one) * second
 
 // screen reads the viewer's arrangement of page. tok is the context token the page's
@@ -78,6 +78,10 @@ func (s *Server) screen(r *http.Request, tok, page string, skip ...string) scree
 	lr := r.Clone(ctx)
 	lr.URL = &u
 	v, err := modulekit.LayoutViewFor(lr, s.layoutClient(), page, layoutAction)
+	// An answer that names no panels would draw an empty screen: the standard order.
+	if err == nil && len(v.Arrangement.Panels) == zero {
+		err = errEmptyLayout
+	}
 	live := err == nil
 	if !live {
 		s.log().Debug("email layout: drawing the standard order", "page", page, "err", err)
@@ -207,8 +211,14 @@ const grid = `{{define "grid"}}{{.L.Bar}}<div class="matter-grid{{if not .L.HasS
 	`{{range $.L.Column $side}}<section class="card panel" id="panel-{{.ID}}" data-panel="{{.ID}}"><div class="panel-head"><h2>{{.Title}}</h2>{{$.L.Buttons .ID}}</div>` +
 	`{{template "panel" (panelData $ .ID)}}</section>{{end}}</div>{{end}}</div>{{.L.HiddenPanels}}{{end}}`
 
+// keepbox draws a keptBox (keep.go) for the page script: hidden, outside every form.
+const keepbox = `{{define "keepbox"}}{{with .}}<div id="layout-keep" hidden data-page="{{.Page}}" data-where="{{.Where}}" data-action="{{m "/layout/keep"}}">` +
+	`{{range $k, $v := .Carry}}<input type="hidden" data-keep="{{$k}}" data-carry="1" value="{{$v}}">{{end}}</div>{{end}}{{end}}`
+
 // parseScreen parses an arrangeable screen: the nav, the grid and the page's body.
-func parseScreen(body string) *template.Template { return parseIn(screenLayout, nav+grid+body) }
+func parseScreen(body string) *template.Template {
+	return parseIn(screenLayout, nav+grid+keepbox+body)
+}
 
 // parseBareScreen is parseScreen without the nav, for a matter tab.
 func parseBareScreen(body string) *template.Template { return parseIn(screenLayout, grid+body) }

@@ -53,6 +53,8 @@ type Server struct {
 
 	// aiDenied is set once the core refused ai:use.
 	aiDenied atomic.Bool
+	// kept holds what a person typed across a layout change (keep.go).
+	kept keeper
 }
 
 // AIDenied records the core's answer to the last AI call.
@@ -212,12 +214,25 @@ func (s *Server) viewer(r *http.Request) (Viewer, error) {
 	if tok == "" {
 		return Viewer{}, errNoContext
 	}
-	vi, err := s.Core.VerifyContext(r.Context(), tok)
+	return s.verify(r.Context(), tok)
+}
+
+// errBusy is the core's request limit: try again shortly.
+var errBusy = fail(http.StatusTooManyRequests, "rate_limited", "Togavsu is busy. Try again in a moment.")
+
+// verify checks a context token with the core and answers its viewer.
+func (s *Server) verify(ctx context.Context, tok string) (Viewer, error) {
+	vi, err := s.Core.VerifyContext(ctx, tok)
 	if err != nil {
 		// Only the core's refusal of the token is a missing viewer. A core that can't be
 		// reached, or fails with a 5xx, is an outage: the module's "unavailable" answer,
-		// so an agent retries instead of asking for a new token.
-		if st := coreapi.StatusOf(err); st >= http.StatusBadRequest && st < http.StatusInternalServerError {
+		// so an agent retries instead of asking for a new token. The core's request limit
+		// (429) is neither: "busy, try again".
+		st := coreapi.StatusOf(err)
+		if st == http.StatusTooManyRequests {
+			return Viewer{}, errBusy
+		}
+		if st >= http.StatusBadRequest && st < http.StatusInternalServerError {
 			return Viewer{}, errNoContext
 		}
 		s.log().Warn("email: the context check failed", "err", err)

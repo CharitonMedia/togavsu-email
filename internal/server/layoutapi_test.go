@@ -235,10 +235,10 @@ func TestComposeHoldsSendWhileANeededPanelIsHidden(t *testing.T) {
 	}
 	body := draw("subject")
 	if !strings.Contains(body, `form="compose-form" disabled>Send`) || !strings.Contains(body, "To send, show the Subject and matter panel. Click Customize, then Show.") {
-		t.Fatalf("subject hidden: %s", body)
+		t.Fatalf("subject hidden: Send disabled %v, line shown %v", strings.Contains(body, `form="compose-form" disabled>Send`), strings.Contains(body, "send-blocked"))
 	}
 	if body := draw("recipients", "subject", "message"); !strings.Contains(body, "To send, show the Recipients, Subject and matter, and Message panels.") {
-		t.Fatalf("three hidden: %s", body)
+		t.Fatal("three hidden: the line does not name the three panels")
 	}
 }
 

@@ -48,6 +48,9 @@ var funcs = template.FuncMap{
 	"join":      strings.Join,
 	"m":         func(path string) string { return ModulePrefix + path },
 	"panelData": panelData,
+	// chosen and kepton read what a layout change kept (keep.go).
+	"chosen": func(m map[string]bool, id string) bool { return m[id] },
+	"kepton": func(m map[string]string, key string) bool { return m[key] == keptOn },
 }
 
 // layout wraps every frame page.
@@ -152,9 +155,10 @@ var unfiledTpl = parseScreen(`{{template "nav" .}}
 {{template "grid" .}}
 {{define "panel"}}{{if eq .Panel "filters"}}<p><a href="{{m "/unfiled"}}?context={{.Ctx}}">Waiting</a> · <a href="{{m "/unfiled"}}?context={{.Ctx}}&filter=deferred">Deferred</a>
 {{if .AccountID}} · filtered to one account (<a href="{{m "/unfiled"}}?context={{.Ctx}}">show all</a>){{end}}</p>
-{{else if eq .Panel "actions"}}{{if not (.L.Visible "queue")}}<p class="muted" id="defer-all-hidden">The Waiting mail list is hidden. Defer all moves all {{len .Rows}} messages in it{{if .AccountID}} from this account{{end}}.</p>{{end}}<form method="post" action="{{m "/api/queue/defer-all"}}" data-confirm="Defer all {{len .Rows}} waiting messages{{if .AccountID}} from this account{{end}}? They move to the Review-Later folder.">
+{{else if eq .Panel "actions"}}{{if not (.L.Visible "queue")}}<p class="muted" id="defer-all-hidden">The Waiting mail list is hidden. Defer all moves all {{len .Rows}} messages in it{{if .AccountID}} from this account{{end}}.</p>{{end}}<form method="post" action="{{m "/api/queue/defer-all"}}">
 <input type="hidden" name="context" value="{{.Ctx}}"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="account_id" value="{{.AccountID}}">
-<input type="hidden" name="confirm_count" value="{{len .Rows}}"><button>Defer all {{len .Rows}}</button></form>
+<input type="hidden" name="confirm_count" value="{{len .Rows}}"><label><input type="checkbox" name="confirmed" value="true" required> Yes, defer all {{len .Rows}} waiting messages{{if .AccountID}} from this account{{end}}. They move to the Review-Later folder.</label>
+<button>Defer all {{len .Rows}}</button></form>
 {{else if eq .Panel "queue"}}{{if .Rows}}
 <table><thead><tr><th>Account</th><th>From</th><th>Subject</th><th>Received</th><th>Files</th><th>Why</th><th>Suggestion</th><th></th></tr></thead><tbody>
 {{range .Rows}}<tr data-id="{{.ID}}"><td>{{.Account}}</td><td>{{.From}}</td><td>{{.Subject}}</td><td>{{when .ReceivedAt}}</td><td>{{.Attachments}}</td>
@@ -170,7 +174,7 @@ var unfiledTpl = parseScreen(`{{template "nav" .}}
 {{else}}<p class="muted">Nothing waits to be filed.</p>{{end}}{{end}}{{end}}`)
 
 var fileTpl = parseScreen(`{{template "nav" .}}
-<h1>File: {{if .M.Subject}}{{.M.Subject}}{{else}}(no subject){{end}}</h1>
+<h1>File: {{if .M.Subject}}{{.M.Subject}}{{else}}(no subject){{end}}</h1>{{template "keepbox" .Keep}}
 {{if .Row.FileWithoutAttachments}}<p class="warn">The message is gone from the mailbox. It can be filed without its attachments.</p>{{end}}
 {{template "grid" .}}
 {{define "panel"}}{{if eq .Panel "preview"}}<iframe class="preview" sandbox title="Preview" src="{{m "/preview/"}}{{.M.ID}}?context={{.Ctx}}"></iframe>
@@ -181,7 +185,7 @@ var fileTpl = parseScreen(`{{template "nav" .}}
 {{if .Found}}<table>{{range .Found}}<tr><td>{{.Number}}</td><td>{{.Name}}</td><td>{{.Status}}</td><td>{{template "fileform" (pair $ .ID)}}</td></tr>{{end}}</table>{{end}}{{end}}{{end}}
 {{define "fileform"}}<form class="inline" method="post" action="{{m "/api/queue/"}}{{.P.M.ID}}/file"><input type="hidden" name="context" value="{{.P.Ctx}}"><input type="hidden" name="csrf" value="{{.P.CSRF}}">
 <input type="hidden" name="matter_id" value="{{.ID}}">{{if .P.Row.FileWithoutAttachments}}<input type="hidden" name="without_attachments" value="true">{{end}}
-{{if .P.Lawyer}}<label><input type="checkbox" name="attorney_only" value="true"> Attorney only</label>{{end}}
+{{if .P.Lawyer}}<label><input type="checkbox" name="attorney_only" value="true" data-keep="attorney_only:{{.ID}}"{{if kepton .P.Kept (print "attorney_only:" .ID)}} checked{{end}}> Attorney only</label>{{end}}
 <button class="primary">{{if .P.Row.FileWithoutAttachments}}File without attachments{{else}}File{{end}}</button></form>{{end}}`)
 
 var accountsTpl = parseScreen(`{{template "nav" .}}
@@ -234,19 +238,20 @@ var recentTpl = parse(`{{if .Filings}}<table>{{range .Filings}}<tr><td>{{whenp .
 var composeTpl = parseScreen(`{{template "nav" .}}
 <h1>{{.Heading}}</h1>
 {{if .Error}}<p class="warn">{{.Error}}</p>{{end}}
-<form method="post" action="{{m "/api/send"}}" id="compose-form" data-draft="{{.Kind}} {{.ReplyTo}} {{with .Matter}}{{.ID}}{{end}}"><input type="hidden" name="context" value="{{.Ctx}}"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+{{template "keepbox" .Keep}}<form method="post" action="{{m "/api/send"}}" id="compose-form"><input type="hidden" name="context" value="{{.Ctx}}"><input type="hidden" name="csrf" value="{{$.CSRF}}">
 <input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="reply_to" value="{{.ReplyTo}}"><input type="hidden" name="idempotency_key" value="{{.Key}}">
 <input type="hidden" name="back" value="/compose?sent=1">{{if .Matter}}<input type="hidden" name="matter_id" value="{{.Matter.ID}}">{{end}}</form>
 {{template "grid" .}}
+{{with .HiddenFiles}}<p class="muted" id="hidden-files">Attached: {{range $i, $f := .}}{{if $i}}, {{end}}{{$f.Name}}{{end}}. The Attachments panel is hidden.</p>{{range .}}<input type="hidden" name="file_ids[]" value="{{.ID}}" form="compose-form">{{end}}{{end}}
 {{with .SendBlocked}}<p class="warn" id="send-blocked">{{.}}</p>{{end}}<p><button class="primary" form="compose-form"{{if .SendBlocked}} disabled{{end}}>Send</button></p>
-{{define "panel"}}{{if eq .Panel "recipients"}}{{if .Accounts}}<div class="field"><label>From</label><select name="account_id" form="compose-form"><option value="">(automatic)</option>{{range .Accounts}}<option value="{{.ID}}">{{.Address}}</option>{{end}}</select></div>{{end}}
-<div class="field"><label>To</label><input type="text" name="to" value="{{.To}}" size="60" required form="compose-form"></div>
-<div class="field"><label>Cc</label><input type="text" name="cc" value="{{.Cc}}" size="60" form="compose-form"></div>
-<div class="field"><label>Bcc</label><input type="text" name="bcc" size="60" form="compose-form"></div>
-{{else if eq .Panel "subject"}}<div class="field"><label>Subject</label><input type="text" name="subject" value="{{.Subject}}" size="60" form="compose-form"></div>
-<div class="field"><label>Matter</label>{{if .Matter}}{{.Matter.Number}} {{.Matter.Name}}{{else}}<input type="text" name="matter_id" placeholder="Matter id (optional)" form="compose-form">{{end}}</div>
-{{else if eq .Panel "attach"}}<div class="field">{{range .Files}}<label><input type="checkbox" name="file_ids[]" value="{{.ID}}" form="compose-form"> {{.Name}}</label> {{end}}</div>
-{{else if eq .Panel "message"}}<textarea name="body" required aria-label="Message" form="compose-form">{{.Body}}</textarea>{{end}}{{end}}`)
+{{define "panel"}}{{if eq .Panel "recipients"}}{{if .Accounts}}<div class="field"><label>From</label><select name="account_id" form="compose-form" data-keep="account_id"><option value="">(automatic)</option>{{range .Accounts}}<option value="{{.ID}}"{{if eq .ID $.AccountID}} selected{{end}}>{{.Address}}</option>{{end}}</select></div>{{end}}
+<div class="field"><label>To</label><input type="text" name="to" value="{{.To}}" size="60" required form="compose-form" data-keep="to"></div>
+<div class="field"><label>Cc</label><input type="text" name="cc" value="{{.Cc}}" size="60" form="compose-form" data-keep="cc"></div>
+<div class="field"><label>Bcc</label><input type="text" name="bcc" value="{{.Bcc}}" size="60" form="compose-form" data-keep="bcc"></div>
+{{else if eq .Panel "subject"}}<div class="field"><label>Subject</label><input type="text" name="subject" value="{{.Subject}}" size="60" form="compose-form" data-keep="subject"></div>
+<div class="field"><label>Matter</label>{{if .Matter}}{{.Matter.Number}} {{.Matter.Name}}{{else}}<input type="text" name="matter_id" value="{{.MatterText}}" placeholder="Matter id (optional)" form="compose-form" data-keep="matter_id">{{end}}</div>
+{{else if eq .Panel "attach"}}<div class="field">{{range .Files}}<label><input type="checkbox" name="file_ids[]" value="{{.ID}}" form="compose-form" data-keep="file:{{.ID}}"{{if chosen $.Chosen .ID}} checked{{end}}> {{.Name}}</label> {{end}}</div>
+{{else if eq .Panel "message"}}<textarea name="body" required aria-label="Message" form="compose-form" data-keep="body">{{.Body}}</textarea>{{end}}{{end}}`)
 
 var widgetInboxTpl = parse(`<p><strong>{{.Unread}}</strong> unread{{if .Unfiled}} · <strong>{{.Unfiled}}</strong> unfiled you can act on{{end}}</p>
 {{if .Rows}}<table>{{range .Rows}}<tr><td>{{if .Unread}}<strong>{{.FromAddr}}</strong>{{else}}{{.FromAddr}}{{end}}</td><td>{{.Subject}}</td><td class="muted">{{when .ReceivedAt}}</td></tr>{{end}}</table>

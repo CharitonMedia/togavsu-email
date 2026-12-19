@@ -60,13 +60,13 @@ func TestScreensFallBackToTheDeclaredOrder(t *testing.T) {
 		code, b, _ := e.call(http.MethodGet, path, who, c.matter, nil)
 		body := string(b)
 		if code != http.StatusOK {
-			t.Fatalf("%s: %d %s", c.path, code, body)
+			t.Fatalf("%s: %d", c.path, code)
 		}
 		if got := drawnPanels(body); got != c.want {
 			t.Fatalf("%s as %s: drew %q, want %q", c.path, c.who, got, c.want)
 		}
 		if strings.Contains(body, "page-setups") || strings.Contains(body, "panel-ops") || strings.Contains(body, "hidden-panels") {
-			t.Fatalf("%s: layout controls drawn without the core's layouts: %s", c.path, body)
+			t.Fatalf("%s: layout controls drawn without the core's layouts", c.path)
 		}
 		if c.mustNotContain != "" && strings.Contains(body, c.mustNotContain) {
 			t.Fatalf("%s as %s shows %q", c.path, c.who, c.mustNotContain)
