@@ -79,7 +79,7 @@ func fromMatch(m coreapi.MatchMatter) addinMatter {
 }
 
 // addinSuggest is Unified's suggest-matter: the address rules over the core's viewer
-// match, so a walled matter comes back only to a user on its wall.
+// match.
 func (s *Server) addinSuggest(w http.ResponseWriter, r *http.Request, v Viewer) error {
 	ctx := r.Context()
 	var b struct {

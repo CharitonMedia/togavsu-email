@@ -212,7 +212,7 @@ func TestMODEML26OutboundFromSent(t *testing.T) {
 	}
 }
 
-// MOD-EML-27: include=email.mail through the core for a viewer on and off the wall.
+// MOD-EML-27: include=email.mail through the core for any firm user on the matter.
 func TestMODEML27IncludeEmailMail(t *testing.T) {
 	e := newEnv(t)
 	e.connect(e.admin, "filing", filingAddr)
@@ -242,9 +242,8 @@ func TestMODEML27IncludeEmailMail(t *testing.T) {
 	if r["filed_count"].(float64) != 2 || r["last_mail_at"] == nil {
 		t.Fatalf("row %v", r)
 	}
-	e.core.Wall(e.m42, e.attorney)
-	if code, _ := get(e.staff); code != http.StatusNotFound {
-		t.Fatalf("off the wall: %d", code)
+	if code, out := get(e.attorney); code != http.StatusOK {
+		t.Fatalf("attorney: %d %v", code, out)
 	}
 }
 

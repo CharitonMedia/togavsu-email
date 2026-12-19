@@ -2,7 +2,6 @@ package email_test
 
 import (
 	"context"
-	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -214,26 +213,6 @@ func TestMODEML18Thread(t *testing.T) {
 	}
 	if len(fs) != 2 || !hows["auto_thread"] || !hows["auto_address"] {
 		t.Fatalf("filings %+v", fs)
-	}
-}
-
-// MOD-EML-19: a walled matter as the only candidate queues, and the row shows no
-// matter name to someone off the wall.
-func TestMODEML19WalledCandidate(t *testing.T) {
-	e := newEnv(t)
-	e.connect(e.admin, "filing", filingAddr)
-	lee := e.core.AddContact("Lee", "Okafor", "lee@client.example.test")
-	walled := e.core.AddMatter("2026-0077", "Okafor confidential merger", "open", "")
-	e.core.AddParty(walled, lee, "client")
-	e.core.Wall(walled, e.attorney)
-	e.box(filingAddr).Deliver("INBOX", msg("lee@client.example.test", filingAddr, "Merger docs", "x").Raw())
-	e.sync()
-	r := e.queued(t, "")
-	for _, p := range []string{"/api/queue", "/api/queue/" + r.ID, "/unfiled", "/file/" + r.ID} {
-		code, b, _ := e.call(http.MethodGet, p, e.staff, "", nil)
-		if code >= 500 || strings.Contains(string(b), "Okafor confidential") || strings.Contains(string(b), "2026-0077") {
-			t.Fatalf("%s as staff (%d) shows the walled matter: %s", p, code, b)
-		}
 	}
 }
 

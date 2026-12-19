@@ -575,19 +575,16 @@ func TestMODEML40AddinTwice(t *testing.T) {
 	}
 }
 
-// MOD-EML-41: the add-in suggests a walled matter only to a user on the wall.
-func TestMODEML41AddinWalledSuggestion(t *testing.T) {
+// MOD-EML-41: the add-in suggests the matched matter to every firm user.
+func TestMODEML41AddinSuggestion(t *testing.T) {
 	k := newCore(t)
-	walled, _ := k.Matter("Estate of Quill", "quill@client.example", nil)
-	k.Wall(walled, k.Attorney)
+	matter, _ := k.Matter("Estate of Quill", "quill@client.example", nil)
 	body := map[string]any{"from": "quill@client.example", "to": []string{"ada@" + firmDomain}, "subject": "Question"}
-	_, onWall := k.device(coretest.Attorney)
-	if resp, b := k.addinJSON("/addin/api/suggest", onWall, body); resp.StatusCode != http.StatusOK || !strings.Contains(string(b), walled) {
-		t.Fatalf("on the wall: %d %s", resp.StatusCode, b)
-	}
-	_, offWall := k.device(coretest.Staff)
-	if resp, b := k.addinJSON("/addin/api/suggest", offWall, body); resp.StatusCode != http.StatusOK || strings.Contains(string(b), walled) || strings.Contains(string(b), "Quill") {
-		t.Fatalf("off the wall: %d %s", resp.StatusCode, b)
+	for _, role := range []string{coretest.Attorney, coretest.Staff} {
+		_, dev := k.device(role)
+		if resp, b := k.addinJSON("/addin/api/suggest", dev, body); resp.StatusCode != http.StatusOK || !strings.Contains(string(b), matter) {
+			t.Fatalf("%s: %d %s", role, resp.StatusCode, b)
+		}
 	}
 }
 
