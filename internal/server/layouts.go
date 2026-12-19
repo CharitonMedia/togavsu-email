@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"html/template"
 	"net/http"
 	"strings"
@@ -50,21 +51,33 @@ type screen struct {
 	live bool
 }
 
-// screen reads the viewer's arrangement of page. skip names panels this request has
-// nothing to draw in (an admin-only panel for someone else, an empty list); they leave
-// the view, so the Customize buttons move past only panels the person can see.
-func (s *Server) screen(r *http.Request, page string, skip ...string) screen {
+// layoutWait is how long a screen waits for the core to answer the viewer's layout
+// before it draws the panels in the manifest's order with no setup bar. A core that takes
+// the request and never answers would otherwise hold the screen blank, because the
+// module's HTTP client has no overall timeout. It bounds only the layout read; the
+// screen's other reads keep the request's context.
+const layoutWait = (two + one) * second
+
+// screen reads the viewer's arrangement of page. tok is the context token the page's
+// viewer check verified: the kit reads the token from the address, so it goes there in
+// place of whatever the address carried (a request with the token in a header only gets
+// it added). skip names panels this request has nothing to draw in (an admin-only panel
+// for someone else, an empty list); they leave the view, so the Customize buttons move
+// past only panels the person can see.
+func (s *Server) screen(r *http.Request, tok, page string, skip ...string) screen {
 	// The forms' way back is the screen's address, which keeps what the screen shows
 	// (the folder, the filter, the matter, the reply). The one-time "Sent." of a send
 	// comes off, so a layout change doesn't show it again.
-	if q := r.URL.Query(); q.Has("sent") {
-		q.Del("sent")
-		u := *r.URL
-		u.RawQuery = q.Encode()
-		r = r.Clone(r.Context())
-		r.URL = &u
-	}
-	v, err := modulekit.LayoutViewFor(r, s.layoutClient(), page, layoutAction)
+	q := r.URL.Query()
+	q.Del("sent")
+	q.Set(modulekit.ContextParam, tok)
+	ctx, cancel := context.WithTimeout(r.Context(), layoutWait)
+	defer cancel()
+	u := *r.URL
+	u.RawQuery = q.Encode()
+	lr := r.Clone(ctx)
+	lr.URL = &u
+	v, err := modulekit.LayoutViewFor(lr, s.layoutClient(), page, layoutAction)
 	live := err == nil
 	if !live {
 		s.log().Debug("email layout: drawing the standard order", "page", page, "err", err)

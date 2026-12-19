@@ -152,7 +152,7 @@ var unfiledTpl = parseScreen(`{{template "nav" .}}
 {{template "grid" .}}
 {{define "panel"}}{{if eq .Panel "filters"}}<p><a href="{{m "/unfiled"}}?context={{.Ctx}}">Waiting</a> · <a href="{{m "/unfiled"}}?context={{.Ctx}}&filter=deferred">Deferred</a>
 {{if .AccountID}} · filtered to one account (<a href="{{m "/unfiled"}}?context={{.Ctx}}">show all</a>){{end}}</p>
-{{else if eq .Panel "actions"}}<form method="post" action="{{m "/api/queue/defer-all"}}" data-confirm="Defer all {{len .Rows}} messages in view?">
+{{else if eq .Panel "actions"}}{{if not (.L.Visible "queue")}}<p class="muted" id="defer-all-hidden">The Waiting mail list is hidden. Defer all moves all {{len .Rows}} messages in it{{if .AccountID}} from this account{{end}}.</p>{{end}}<form method="post" action="{{m "/api/queue/defer-all"}}" data-confirm="Defer all {{len .Rows}} waiting messages{{if .AccountID}} from this account{{end}}? They move to the Review-Later folder.">
 <input type="hidden" name="context" value="{{.Ctx}}"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="account_id" value="{{.AccountID}}">
 <input type="hidden" name="confirm_count" value="{{len .Rows}}"><button>Defer all {{len .Rows}}</button></form>
 {{else if eq .Panel "queue"}}{{if .Rows}}
@@ -234,7 +234,7 @@ var recentTpl = parse(`{{if .Filings}}<table>{{range .Filings}}<tr><td>{{whenp .
 var composeTpl = parseScreen(`{{template "nav" .}}
 <h1>{{.Heading}}</h1>
 {{if .Error}}<p class="warn">{{.Error}}</p>{{end}}
-<form method="post" action="{{m "/api/send"}}" id="compose-form"><input type="hidden" name="context" value="{{.Ctx}}"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+<form method="post" action="{{m "/api/send"}}" id="compose-form" data-draft="{{.Kind}} {{.ReplyTo}} {{with .Matter}}{{.ID}}{{end}}"><input type="hidden" name="context" value="{{.Ctx}}"><input type="hidden" name="csrf" value="{{$.CSRF}}">
 <input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="reply_to" value="{{.ReplyTo}}"><input type="hidden" name="idempotency_key" value="{{.Key}}">
 <input type="hidden" name="back" value="/compose?sent=1">{{if .Matter}}<input type="hidden" name="matter_id" value="{{.Matter.ID}}">{{end}}</form>
 {{template "grid" .}}
