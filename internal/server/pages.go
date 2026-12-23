@@ -71,7 +71,8 @@ func (s *Server) inboxPage(w http.ResponseWriter, r *http.Request, v Viewer) err
 	if err != nil {
 		return err
 	}
-	return renderFrame(w, r, inboxTpl, map[string]any{"Title": "Mail", "Ctx": v.Token, "Folder": folder, "Rows": rows, "Unread": unread, "HasAccounts": len(own) > 0})
+	return renderFrame(w, r, inboxTpl, map[string]any{"Title": "Mail", "Ctx": v.Token, "Folder": folder, "Rows": rows, "Unread": unread, "HasAccounts": len(own) > 0,
+		"L": s.screen(r, v.Token, pageInbox)})
 }
 
 func (s *Server) inboxAPI(w http.ResponseWriter, r *http.Request, v Viewer) error {
@@ -108,7 +109,12 @@ func (s *Server) messagePage(w http.ResponseWriter, r *http.Request, v Viewer) e
 	if err != nil {
 		return err
 	}
-	return renderFrame(w, r, messageViewTpl, map[string]any{"Title": m.Subject, "Ctx": v.Token, "M": m, "Matter": matter, "CanAct": mayView(v, m)})
+	var skip []string
+	if !mayView(v, m) {
+		skip = append(skip, "actions")
+	}
+	return renderFrame(w, r, messageViewTpl, map[string]any{"Title": m.Subject, "Ctx": v.Token, "M": m, "Matter": matter, "CanAct": mayView(v, m),
+		"L": s.screen(r, v.Token, pageMessage, skip...)})
 }
 
 func (s *Server) messageAPI(w http.ResponseWriter, r *http.Request, v Viewer) error {
@@ -191,7 +197,12 @@ func (s *Server) unfiledPage(w http.ResponseWriter, r *http.Request, v Viewer) e
 		}
 		rows = append(rows, row)
 	}
-	return renderFrame(w, r, unfiledTpl, map[string]any{"Title": "Unfiled email", "Ctx": v.Token, "Rows": rows, "Filter": filter, "AccountID": account})
+	var skip []string
+	if len(rows) == zero || filter == "deferred" {
+		skip = append(skip, "actions")
+	}
+	return renderFrame(w, r, unfiledTpl, map[string]any{"Title": "Unfiled email", "Ctx": v.Token, "Rows": rows, "Filter": filter, "AccountID": account,
+		"L": s.screen(r, v.Token, pageUnfiled, skip...)})
 }
 
 func (s *Server) fileDialog(w http.ResponseWriter, r *http.Request, v Viewer) error {
@@ -211,7 +222,11 @@ func (s *Server) fileDialog(w http.ResponseWriter, r *http.Request, v Viewer) er
 			return err
 		}
 	}
-	return renderFrame(w, r, fileTpl, map[string]any{"Title": "File email", "Ctx": v.Token, "M": m, "Row": row, "Q": q, "Found": found, "Firm": v.Staff()})
+	// A Firm only choice made before a layout change comes back for the same
+	// message and matter (keep.go).
+	kept := s.kept.take(s.now(), v.UserID, pageFile, m.ID)
+	return renderFrame(w, r, fileTpl, map[string]any{"Title": "File email", "Ctx": v.Token, "M": m, "Row": row, "Q": q, "Found": found, "Firm": v.Staff(),
+		"L": s.screen(r, v.Token, pageFile), "GridClass": "even", "Kept": kept, "Keep": keptBox{Page: pageFile, Where: m.ID, Carry: kept}})
 }
 
 func (s *Server) accountsPage(w http.ResponseWriter, r *http.Request, v Viewer) error {
@@ -223,7 +238,11 @@ func (s *Server) accountsPage(w http.ResponseWriter, r *http.Request, v Viewer) 
 	if err != nil {
 		return err
 	}
-	data := map[string]any{"Title": "Mail accounts", "Ctx": v.Token, "Accounts": as, "Admin": v.Admin(), "Prefs": p}
+	var skip []string
+	if !v.Admin() {
+		skip = append(skip, "outlook")
+	}
+	data := map[string]any{"Title": "Mail accounts", "Ctx": v.Token, "Accounts": as, "Admin": v.Admin(), "Prefs": p, "L": s.screen(r, v.Token, pageAccounts, skip...)}
 	ms := s.mailServers(r.Context())
 	if ms.Problem != "" {
 		data["MailServerProblem"] = ms.Problem
@@ -346,7 +365,7 @@ func (s *Server) matterPage(w http.ResponseWriter, r *http.Request, v Viewer) er
 	if err != nil {
 		return err
 	}
-	return renderFrame(w, r, matterTpl, map[string]any{"Title": "Mail", "Ctx": v.Token, "Threads": threads(fs), "MatterID": id})
+	return renderFrame(w, r, matterTpl, map[string]any{"Title": "Mail", "Ctx": v.Token, "Threads": threads(fs), "MatterID": id, "L": s.screen(r, v.Token, pageMatter)})
 }
 
 func (s *Server) recentPage(w http.ResponseWriter, r *http.Request, v Viewer) error {
@@ -502,8 +521,50 @@ func (s *Server) composePage(w http.ResponseWriter, r *http.Request, v Viewer) e
 	if err != nil {
 		return err
 	}
+	var skip []string
+	if len(d.Files) == zero {
+		skip = append(skip, "attach")
+	}
+	sc := s.screen(r, v.Token, pageCompose, skip...)
+	// What the person typed before a layout change comes back (keep.go).
+	where := keepWhere(d)
+	kept := s.kept.take(s.now(), v.UserID, pageCompose, where)
+	var bcc, accountID, matterText string
+	for field, val := range kept {
+		switch field {
+		case "to":
+			d.To = val
+		case "cc":
+			d.Cc = val
+		case "bcc":
+			bcc = val
+		case "subject":
+			d.Subject = val
+		case "body":
+			d.Body = val
+		case "account_id":
+			accountID = val
+		case "matter_id":
+			matterText = val
+		}
+	}
+	chosen := map[string]bool{}
+	var hiddenFiles []coreapi.File
+	for _, f := range d.Files {
+		if kept["file:"+f.ID] == keptOn {
+			chosen[f.ID] = true
+			// Files chosen in a hidden Attachments panel are still sent, so the screen
+			// names them next to Send.
+			if !sc.Visible("attach") {
+				hiddenFiles = append(hiddenFiles, f)
+			}
+		}
+	}
 	data := map[string]any{"Title": "New email", "Heading": d.heading, "Ctx": v.Token, "Kind": d.Kind, "Key": d.IdempotencyKey,
-		"ReplyTo": d.ReplyTo, "To": d.To, "Cc": d.Cc, "Subject": d.Subject, "Body": d.Body, "Files": d.Files, "Accounts": d.Accounts}
+		"ReplyTo": d.ReplyTo, "To": d.To, "Cc": d.Cc, "Bcc": bcc, "Subject": d.Subject, "Body": d.Body, "Files": d.Files, "Accounts": d.Accounts,
+		"AccountID": accountID, "MatterText": matterText, "Chosen": chosen, "HiddenFiles": hiddenFiles,
+		"Keep": keptBox{Page: pageCompose, Where: where, Carry: kept},
+		"L":    sc, "SendBlocked": sendBlocked(sc)}
 	if d.Matter != nil {
 		data["Matter"] = d.Matter
 	}
@@ -511,6 +572,33 @@ func (s *Server) composePage(w http.ResponseWriter, r *http.Request, v Viewer) e
 		data["Error"] = "Sent."
 	}
 	return renderFrame(w, r, composeTpl, data)
+}
+
+// composeNeeds are the compose panels whose fields every email carries: the recipients,
+// the subject (a reply's "Re:" subject is filled in there), and the message (a reply's
+// quote and the signature). A hidden one would send what the person can't see, or leave
+// it out without a word, so Send waits until those panels are shown.
+var composeNeeds = []string{"recipients", "subject", "message"}
+
+// sendBlocked is the line that says which hidden panels to show before sending, or "".
+func sendBlocked(sc screen) string {
+	var titles []string
+	for _, p := range sc.v.Arrangement.Panels {
+		for _, id := range composeNeeds {
+			if p.ID == id && p.Hidden {
+				titles = append(titles, p.Title)
+			}
+		}
+	}
+	switch len(titles) {
+	case zero:
+		return ""
+	case one:
+		return "To send, show the " + titles[zero] + " panel. Click Customize, then Show."
+	case two:
+		return "To send, show the " + titles[zero] + " and " + titles[one] + " panels. Click Customize, then Show."
+	}
+	return "To send, show the " + strings.Join(titles[:len(titles)-one], ", ") + ", and " + titles[len(titles)-one] + " panels. Click Customize, then Show."
 }
 
 // composeAPI answers the compose screen's draft as JSON.
