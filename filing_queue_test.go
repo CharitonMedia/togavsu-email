@@ -398,3 +398,53 @@ func TestMODEML33RematchOnEventAndSweep(t *testing.T) {
 	t.Run("event", func(t *testing.T) { run(t, true) })
 	t.Run("sweep", func(t *testing.T) { run(t, false) })
 }
+
+// Firm-only mail (attorney_only): staff file it that way, and every attorney, staff
+// member and admin who may read the matter sees it in the matter's mail, in search and
+// as a message. The files are marked attorney_only, so clients can't see them, and an
+// accountant reading the matter's mail is refused.
+func TestStaffFileAndSeeFirmOnlyMail(t *testing.T) {
+	e := newEnv(t)
+	e.connect(e.admin, "filing", filingAddr)
+	e.box(filingAddr).Deliver("INBOX", withParts(msg("stranger@unknown.example.test", filingAddr, "Firm only subject", "x")).Raw())
+	e.sync()
+	row := e.queued(t, "")
+	e.json(http.StatusOK, http.MethodPost, "/api/queue/"+row.ID+"/file", e.staff, map[string]any{"matter_id": e.m42.ID, "attorney_only": true}, nil)
+	files := e.core.FilesOn(e.m42.ID)
+	if len(files) == 0 {
+		t.Fatal("no files")
+	}
+	for _, f := range files {
+		if !f.AttorneyOnly || f.CreatedBy != e.staff.ID {
+			t.Fatalf("file %+v", f)
+		}
+	}
+	if n := e.core.NotesOn(e.m42.ID); len(n) != 1 || n[0].Title != "Email (firm only)" || strings.Contains(n[0].Body, "Firm only subject") {
+		t.Fatalf("notes %+v", n)
+	}
+	for _, u := range []*fakecore.User{e.staff, e.staff2, e.attorney, e.admin} {
+		var mail struct{ Threads []struct{ Subject string } }
+		e.json(http.StatusOK, http.MethodGet, "/api/matters/"+e.m42.ID+"/mail", u, nil, &mail)
+		if len(mail.Threads) != 1 || mail.Threads[0].Subject != "Firm only subject" {
+			t.Fatalf("matter mail for %s: %+v", u.ID, mail)
+		}
+		var found struct{ Data []map[string]any }
+		e.json(http.StatusOK, http.MethodGet, "/api/search?q=Firm+only+subject", u, nil, &found)
+		if len(found.Data) != 1 {
+			t.Fatalf("search for %s: %+v", u.ID, found)
+		}
+		if code, b, _ := e.call(http.MethodGet, "/api/messages/"+row.ID, u, "", nil); code != http.StatusOK {
+			t.Fatalf("message for %s: %d %s", u.ID, code, b)
+		}
+	}
+	accountant := e.core.AddUser("Morgan Accountant", "accountant")
+	client := e.core.AddUser("Casey Client", "client")
+	for _, u := range []*fakecore.User{accountant, client} {
+		if code, b, _ := e.call(http.MethodGet, "/api/matters/"+e.m42.ID+"/mail", u, "", nil); code == http.StatusOK {
+			t.Fatalf("matter mail for %s: %d %s", u.ID, code, b)
+		}
+		if code, b, _ := e.call(http.MethodGet, "/api/messages/"+row.ID, u, "", nil); code == http.StatusOK {
+			t.Fatalf("message for %s: %d %s", u.ID, code, b)
+		}
+	}
+}

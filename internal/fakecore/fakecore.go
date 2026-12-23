@@ -6,8 +6,9 @@
 //
 // Records live in memory; every record id is also written to the stand-in core schema
 // of the test database, so the module's foreign keys to core records hold. Roles and
-// attorney-only files are applied here the way the core's service layer applies them,
-// so a test sees what a real viewer would.
+// attorney-only (firm-only) files are applied here the way the core's service layer
+// applies them, so a test sees what a real viewer would: attorneys, staff and admins see
+// them, and clients, accountants and a module reading as itself don't.
 package fakecore
 
 import (
@@ -964,8 +965,8 @@ func (c *Core) publish(w http.ResponseWriter, r *http.Request, a actor) {
 	if req.Origin == "" {
 		req.Origin = "received"
 	}
-	if req.AttorneyOnly && a.user != nil && !a.user.has("admin", "attorney") {
-		problem(w, http.StatusForbidden, "forbidden", "attorney-only needs an attorney")
+	if req.AttorneyOnly && a.user != nil && !a.user.has("admin", "attorney", "staff") {
+		problem(w, http.StatusForbidden, "forbidden", "a firm-only file needs an attorney, staff member or admin")
 		return
 	}
 	name := req.Name
@@ -995,7 +996,7 @@ func (c *Core) readFile(a actor, id string) *File {
 	if !c.canRead(a, c.Matters[f.MatterID]) {
 		return nil
 	}
-	if f.AttorneyOnly && (a.user == nil || !a.user.has("admin", "attorney")) {
+	if f.AttorneyOnly && (a.user == nil || !a.user.has("admin", "attorney", "staff")) {
 		return nil
 	}
 	return f
