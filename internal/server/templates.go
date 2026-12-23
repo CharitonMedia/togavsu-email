@@ -185,7 +185,7 @@ var fileTpl = parseScreen(`{{template "nav" .}}
 {{if .Found}}<table>{{range .Found}}<tr><td>{{.Number}}</td><td>{{.Name}}</td><td>{{.Status}}</td><td>{{template "fileform" (pair $ .ID)}}</td></tr>{{end}}</table>{{end}}{{end}}{{end}}
 {{define "fileform"}}<form class="inline" method="post" action="{{m "/api/queue/"}}{{.P.M.ID}}/file"><input type="hidden" name="context" value="{{.P.Ctx}}"><input type="hidden" name="csrf" value="{{.P.CSRF}}">
 <input type="hidden" name="matter_id" value="{{.ID}}">{{if .P.Row.FileWithoutAttachments}}<input type="hidden" name="without_attachments" value="true">{{end}}
-{{if .P.Lawyer}}<label><input type="checkbox" name="attorney_only" value="true" data-keep="attorney_only:{{.ID}}"{{if kepton .P.Kept (print "attorney_only:" .ID)}} checked{{end}}> Attorney only</label>{{end}}
+{{if .P.Firm}}<label><input type="checkbox" name="attorney_only" value="true" data-keep="attorney_only:{{.ID}}"{{if kepton .P.Kept (print "attorney_only:" .ID)}} checked{{end}}> Firm only (clients can't see it)</label>{{end}}
 <button class="primary">{{if .P.Row.FileWithoutAttachments}}File without attachments{{else}}File{{end}}</button></form>{{end}}`)
 
 var accountsTpl = parseScreen(`{{template "nav" .}}

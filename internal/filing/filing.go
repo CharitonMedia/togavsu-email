@@ -256,11 +256,11 @@ const (
 
 // Note builds the filing note: title "Email: <subject>"; body the From, To, Cc and Date
 // lines, a blank line, the text body, then the attachment names and the full message's
-// file name. An attorney-only filing writes only a pointer to the file, because notes
-// carry no attorney-only flag.
+// file name. A firm-only (attorney_only) filing writes only a pointer to the file,
+// because notes carry no firm-only flag.
 func Note(m store.Message, date time.Time, text, html string, attachments, missing []string, fileName string, attorneyOnly bool) (string, string) {
 	if attorneyOnly {
-		return "Email (attorney only)", "Filed as attorney-only; open the file."
+		return "Email (firm only)", "Filed as firm only; clients can't see it. Open the file."
 	}
 	subject := m.Subject
 	if strings.TrimSpace(subject) == "" {

@@ -392,8 +392,8 @@ help:
         suggestion.
 
         - **File** opens a preview beside a matter picker. Suggested matters come first;
-          search by matter name, number, or client name. Attorneys and admins can tick
-          **Attorney only**.
+          search by matter name, number, or client name. Anyone at the firm can tick
+          **Firm only (clients can't see it)**.
         - **Defer** moves the message to a Review-Later folder in the mailbox. Deferred rows
           show under the **Deferred** filter, where **Restore** brings them back.
         - **Defer all** defers every row in view after you tick the box that names the count.
@@ -493,7 +493,8 @@ help:
         `/default`, `/rename`, and `/overwrite`, `/api/layouts/{page}/reset` and
         `/api/layouts/{page}/role-layout`; DELETE `/api/layouts/{page}/setups/{setup_id}`.
 
-        - Filing needs `matter_id`. Only attorneys and admins may set `attorney_only`. If
+        - Filing needs `matter_id`. Attorneys, staff and admins may set `attorney_only`, which
+          files the mail firm only: clients can't see it. If
           the message is gone from the mailbox, a 409 names `message_not_in_mailbox`; send
           `without_attachments` true to file the saved message body without its attachments.
         - Dismissing needs a `reason`. A filing account removes the message at the provider:
@@ -508,8 +509,8 @@ help:
           rows only for the person the mailbox belongs to. Account reads cover the accounts
           the viewer may manage. Matter search is for staff.
         - Search is for staff and answers at most 25 messages. Filed mail is returned only
-          when the viewer may read the matter, and attorney-only filed mail only to attorneys
-          and admins. Unfiled personal mail goes only to the person it belongs to, and firm
+          when the viewer may read the matter. Firm-only (`attorney_only`) filed mail goes to
+          attorneys, staff and admins, never to clients. Unfiled personal mail goes only to the person it belongs to, and firm
           queue rows to staff.
         - Send needs `to` and `body`. Keys belong to the person sending. Once a send is
           recorded, a repeat by the same person with the same `Idempotency-Key` that passes
@@ -551,5 +552,5 @@ help:
         - New email holds **Send** while the Recipients, Subject and matter, or Message panel
           is hidden, so nothing goes out that the person can't see. Files ticked before the
           Attachments panel was hidden are named next to Send and go with the email.
-        - What you typed in New email, and an Attorney only tick in File email, stay when
+        - What you typed in New email, and a Firm only tick in File email, stay when
           you change the layout.

@@ -191,9 +191,6 @@ func (v Viewer) send() send.Viewer { return send.Viewer{ViewerInfo: v.ViewerInfo
 // Admin reports the admin role.
 func (v Viewer) Admin() bool { return v.Has("admin") && !v.Has("client") }
 
-// Lawyer reports an attorney or admin, who may file attorney-only.
-func (v Viewer) Lawyer() bool { return v.Has("admin", "attorney") && !v.Has("client") }
-
 var errNoContext = errors.New("open this page from Togavsu")
 
 func contextToken(r *http.Request) string {

@@ -33,7 +33,7 @@ func (s *Server) readable(ctx context.Context, v Viewer, id string) (store.Messa
 	label := ""
 	if f, err := s.Store.Filing(ctx, m.ID); err == nil {
 		if mt, err := s.Core.GetMatter(ctx, v.Auth(), f.MatterID); err == nil {
-			if f.AttorneyOnly && !v.Lawyer() {
+			if f.AttorneyOnly && !v.Staff() {
 				return store.Message{}, "", errNotFound
 			}
 			return m, mt.Number + " " + mt.Name, nil
@@ -222,10 +222,10 @@ func (s *Server) fileDialog(w http.ResponseWriter, r *http.Request, v Viewer) er
 			return err
 		}
 	}
-	// An Attorney only choice made before a layout change comes back for the same
+	// A Firm only choice made before a layout change comes back for the same
 	// message and matter (keep.go).
 	kept := s.kept.take(s.now(), v.UserID, pageFile, m.ID)
-	return renderFrame(w, r, fileTpl, map[string]any{"Title": "File email", "Ctx": v.Token, "M": m, "Row": row, "Q": q, "Found": found, "Lawyer": v.Lawyer(),
+	return renderFrame(w, r, fileTpl, map[string]any{"Title": "File email", "Ctx": v.Token, "M": m, "Row": row, "Q": q, "Found": found, "Firm": v.Staff(),
 		"L": s.screen(r, v.Token, pageFile), "GridClass": "even", "Kept": kept, "Keep": keptBox{Page: pageFile, Where: m.ID, Carry: kept}})
 }
 
@@ -333,7 +333,8 @@ func threads(fs []store.Filing) []Thread {
 }
 
 // matterFilings reads a matter's filings once the core confirms the viewer may read
-// the matter; attorney-only filings are left out for anyone but attorneys and admins.
+// the matter. Firm-only (attorney_only) filings are left out for anyone outside the
+// firm; attorneys, staff and admins see them all.
 func (s *Server) matterFilings(ctx context.Context, v Viewer, matterID string, limit int) ([]store.Filing, error) {
 	if matterID == "" {
 		return nil, fail(http.StatusBadRequest, "validation_failed", "open this from a matter")
@@ -347,7 +348,7 @@ func (s *Server) matterFilings(ctx context.Context, v Viewer, matterID string, l
 	}
 	out := []store.Filing{}
 	for _, f := range fs {
-		if f.AttorneyOnly && !v.Lawyer() {
+		if f.AttorneyOnly && !v.Staff() {
 			continue
 		}
 		out = append(out, f)
@@ -737,7 +738,7 @@ func (s *Server) Search(ctx context.Context, v Viewer, q string) ([]store.Messag
 				seen = err == nil
 				canRead[f.MatterID] = seen
 			}
-			if seen && (!f.AttorneyOnly || v.Lawyer()) {
+			if seen && (!f.AttorneyOnly || v.Staff()) {
 				out = append(out, m)
 			}
 			continue
