@@ -163,7 +163,7 @@ func TestThread(t *testing.T) {
 	if d.Outcome != Queue {
 		t.Fatalf("closed thread: %+v", d)
 	}
-	// Not returned as known (walled from the service principal): no thread filing.
+	// Not returned as known (the core no longer has it): no thread filing.
 	ans.Matters = nil
 	d, _ = Decide(context.Background(), in, cfg(), ans, nil)
 	if d.Outcome != Queue {

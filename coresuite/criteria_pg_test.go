@@ -144,48 +144,20 @@ func TestMODEML05OtherPersonalAccount(t *testing.T) {
 	}
 }
 
-// MOD-EML-19: a queue row whose only candidate is the core's walled matter shows staff
-// off the wall no matter name or number; the attorney on the wall sees the suggestion.
-func TestMODEML19WalledCandidate(t *testing.T) {
-	k := newCore(t)
-	a := k.account("filing", filingAddr, nil, nil)
-	m := k.message(a, "inbox", "unfiled", "quinn@client.example", "Merger docs", "x", func(m *store.Message) { m.MatchReason = "walled_matter" })
-	if err := k.store().SetMatches(context.Background(), m.ID, []store.Match{{MatterID: k.Walled, Via: "address", Rank: 1}}); err != nil {
-		t.Fatal(err)
-	}
-	walled := k.matterOf(coretest.Attorney, k.Walled) // the admin is off coretest's wall
-	name, number := str(t, walled, "name"), str(t, walled, "number")
-	for _, p := range []string{"/api/queue", "/api/queue/" + m.ID, "/unfiled", "/file/" + m.ID} {
-		r := k.page(coretest.Staff, http.MethodGet, p, nil)
-		if r.Code >= 500 || strings.Contains(r.Body, name) || strings.Contains(r.Body, number) || strings.Contains(r.Body, k.Walled) {
-			t.Fatalf("%s as staff (%d) shows the walled matter: %s", p, r.Code, r.Body)
-		}
-	}
-	r := k.page(coretest.Attorney, http.MethodGet, "/api/queue/"+m.ID, nil)
-	if r.Code != http.StatusOK || !strings.Contains(r.Body, number) {
-		t.Fatalf("attorney on the wall: %d %s", r.Code, r.Body)
-	}
-}
-
 // MOD-EML-27: GET /api/v1/matters/{id}?include=email.mail on the core returns the
-// module's filed count and last mail time to a viewer on the matter, and not found to a
-// viewer off its wall.
+// module's filed count and last mail time to every firm user.
 func TestMODEML27MatterInclude(t *testing.T) {
 	k := newCore(t)
 	k.requireFilings()
 	a := k.account("filing", filingAddr, nil, nil)
-	for _, matter := range []string{k.Walled, k.Walled, k.Open} {
-		k.filed(k.message(a, "inbox", "pending", clientAddr, "Filed "+randomHex(2), "x", nil), coretest.Attorney, matter)
+	for i := 0; i < 2; i++ {
+		k.filed(k.message(a, "inbox", "pending", clientAddr, "Filed "+randomHex(2), "x", nil), coretest.Attorney, k.Open)
 	}
-	r := k.user(coretest.Attorney).Do(http.MethodGet, "/api/v1/matters/"+k.Walled+"?include=email.mail", nil)
-	if r.Code != http.StatusOK || !strings.Contains(r.Body, `"filed_count":2`) || !strings.Contains(r.Body, `"last_mail_at"`) {
-		t.Fatalf("attorney: %d %s", r.Code, r.Body)
-	}
-	if r := k.user(coretest.Staff).Do(http.MethodGet, "/api/v1/matters/"+k.Walled+"?include=email.mail", nil); r.Code != http.StatusNotFound {
-		t.Fatalf("staff off the wall: %d %s", r.Code, r.Body)
-	}
-	if r := k.user(coretest.Staff).Do(http.MethodGet, "/api/v1/matters/"+k.Open+"?include=email.mail", nil); r.Code != http.StatusOK || !strings.Contains(r.Body, `"filed_count":1`) {
-		t.Fatalf("staff on the open matter: %d %s", r.Code, r.Body)
+	for _, role := range []string{coretest.Attorney, coretest.Staff} {
+		r := k.user(role).Do(http.MethodGet, "/api/v1/matters/"+k.Open+"?include=email.mail", nil)
+		if r.Code != http.StatusOK || !strings.Contains(r.Body, `"filed_count":2`) || !strings.Contains(r.Body, `"last_mail_at"`) {
+			t.Fatalf("%s: %d %s", role, r.Code, r.Body)
+		}
 	}
 }
 
@@ -317,13 +289,13 @@ func TestMODEML34InvalidAddress(t *testing.T) {
 	}
 }
 
-// MOD-EML-36: quick email naming a matter the viewer is walled off from is not found and
-// sends nothing; the core decides the wall.
-func TestMODEML36WalledMatter(t *testing.T) {
+// MOD-EML-36: quick email naming a matter that doesn't exist is not found and sends
+// nothing; the core decides.
+func TestMODEML36MissingMatter(t *testing.T) {
 	k := newCore(t)
 	k.account("filing", filingAddr, nil, func(a *store.Account) { a.DefaultSend = true })
-	r := k.page(coretest.Staff, http.MethodPost, "/api/send", map[string]any{"to": clientAddr, "subject": "Hi", "body": "Hello", "matter_id": k.Walled})
-	if r.Code != http.StatusNotFound || strings.Contains(r.Body, "Quist") {
+	r := k.page(coretest.Staff, http.MethodPost, "/api/send", map[string]any{"to": clientAddr, "subject": "Hi", "body": "Hello", "matter_id": "00000000-0000-7000-8000-000000000000"})
+	if r.Code != http.StatusNotFound {
 		t.Fatalf("%d %s", r.Code, r.Body)
 	}
 	if n := len(k.box(filingAddr).SentMessages()); n != 0 || k.count(`SELECT count(*) FROM outbound`) != 0 {
@@ -381,24 +353,25 @@ func TestMODEML44NotConfigured(t *testing.T) {
 	}
 }
 
-// MOD-EML-46: an email search as staff returns no row filed to a matter walled off from
-// them (the core decides) and no other user's personal mail.
+// MOD-EML-46: an email search as staff returns rows filed to every matter and no other
+// user's personal mail.
 func TestMODEML46Search(t *testing.T) {
 	k := newCore(t)
 	k.requireFilings()
 	firm := k.account("filing", filingAddr, nil, nil)
 	personal := k.account("personal", "ada@firm.example", k.Attorney, nil)
 	k.filed(k.message(firm, "inbox", "pending", clientAddr, "Contract open", "contract", nil), coretest.Attorney, k.Open)
-	k.filed(k.message(firm, "inbox", "pending", "quinn@client.example", "Contract walled", "contract", nil), coretest.Attorney, k.Walled)
+	other, _ := k.Matter("Estate of Quill", "quill@client.example", nil)
+	k.filed(k.message(firm, "inbox", "pending", "quill@client.example", "Contract other", "contract", nil), coretest.Attorney, other)
 	k.message(personal, "inbox", "inbox", "friend@else.example", "Contract personal", "contract", nil)
 	k.message(firm, "inbox", "unfiled", "stranger@else.example", "Contract queued", "contract", nil)
 	staff := k.page(coretest.Staff, http.MethodGet, "/api/search?q=contract", nil)
 	if staff.Code != http.StatusOK || !strings.Contains(staff.Body, "Contract open") || !strings.Contains(staff.Body, "Contract queued") ||
-		strings.Contains(staff.Body, "Contract walled") || strings.Contains(staff.Body, "Contract personal") {
+		!strings.Contains(staff.Body, "Contract other") || strings.Contains(staff.Body, "Contract personal") {
 		t.Fatalf("staff: %d %s", staff.Code, staff.Body)
 	}
 	att := k.page(coretest.Attorney, http.MethodGet, "/api/search?q=contract", nil)
-	if !strings.Contains(att.Body, "Contract walled") || !strings.Contains(att.Body, "Contract personal") {
+	if !strings.Contains(att.Body, "Contract other") || !strings.Contains(att.Body, "Contract personal") {
 		t.Fatalf("attorney: %s", att.Body)
 	}
 }

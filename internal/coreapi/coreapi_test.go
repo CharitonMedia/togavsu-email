@@ -19,7 +19,7 @@ func TestIsScopeDenied(t *testing.T) {
 	}{
 		{http.StatusForbidden, `{"code":"scope_denied","detail":"ai:use"}`, true},
 		{http.StatusForbidden, `{"code":"forbidden","message":"token is missing a scope"}`, true},
-		{http.StatusForbidden, `{"code":"forbidden","message":"not on the matter's wall"}`, false},
+		{http.StatusForbidden, `{"code":"forbidden","message":"insufficient scope"}`, false},
 		{http.StatusNotFound, `{"code":"not_found"}`, false},
 	} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

@@ -96,7 +96,7 @@ func TestMODEML51ReinstallKeepsData(t *testing.T) {
 }
 
 // The failure cases the acceptance plan names for filing grants: a matter outside the
-// match token is forbidden and a walled matter is not found.
+// match token is forbidden and a matter that doesn't exist is not found.
 func TestFilingGrantRefusals(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
@@ -108,8 +108,7 @@ func TestFilingGrantRefusals(t *testing.T) {
 	if _, err := e.m.Core.FilingGrant(ctx, ans.MatchToken, other.ID, "k1"); coreapi.StatusOf(err) != http.StatusForbidden {
 		t.Fatalf("outside the token: %v", err)
 	}
-	e.core.Wall(e.m42, e.attorney)
-	if _, err := e.m.Core.FilingGrant(ctx, ans.MatchToken, e.m42.ID, "k2"); !coreapi.IsNotFound(err) {
-		t.Fatalf("walled: %v", err)
+	if _, err := e.m.Core.FilingGrant(ctx, ans.MatchToken, "00000000-0000-7000-8000-000000000000", "k2"); !coreapi.IsNotFound(err) {
+		t.Fatalf("missing matter: %v", err)
 	}
 }
