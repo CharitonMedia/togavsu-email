@@ -28,7 +28,7 @@ The module stops at the first test that decides:
 
 By default the case number patterns are Missouri's trial format (`26AB-CV00123-01`) and appellate format (`SC101234`, `ED112345`). A firm in another state changes them in settings. [docs/SPEC.md](docs/SPEC.md) has every rule, down to the reason each unplaced message records.
 
-Unfiled mail gets matched again every hour, and whenever a matter or contact changes. Personal mail from a non-contact stays in the inbox, out of the queue. A message whose only candidate is a walled matter waits for someone on the wall.
+Unfiled mail gets matched again every hour, and whenever a matter or contact changes. Personal mail from a non-contact stays in the inbox, out of the queue.
 
 ## What it leaves alone
 
