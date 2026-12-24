@@ -1,7 +1,7 @@
-// Package filing writes one message to one matter (section 8.4): the HTML copy and each
-// real attachment as core files, an attachment link from the copy to each, one note,
-// the filings row and the matter's mail extension, then the account's after-filing
-// action. Every core write carries an Idempotency-Key built from the message id and the
+// Package filing writes one message to one matter (section 8.4): the HTML copy, the
+// original message (.eml) and each real attachment as core files, an attachment link
+// from the copy to each attachment, one note, the filings row and the matter's mail
+// extension, then the account's after-filing action. Every core write carries an Idempotency-Key built from the message id and the
 // step, so a filing stopped halfway resumes without a duplicate file, link or note.
 package filing
 
@@ -86,6 +86,9 @@ func (f *Filer) File(ctx context.Context, r Request) (store.Filing, error) {
 
 	var parsed *mailparse.Message
 	var missing []string
+	// raw is the original message, exactly as the mailbox, the add-in or the sender
+	// gave it. The same bytes go to the parser and to the matter as the .eml file.
+	var raw []byte
 	if r.WithoutAttachments {
 		parts, err := f.Store.Parts(ctx, m.ID)
 		if err != nil {
@@ -97,7 +100,7 @@ func (f *Filer) File(ctx context.Context, r Request) (store.Filing, error) {
 			}
 		}
 	} else {
-		raw := r.Raw
+		raw = r.Raw
 		if raw == nil {
 			var err error
 			if raw, err = f.fetch(ctx, r.Account, m); err != nil {
@@ -149,6 +152,19 @@ func (f *Filer) File(ctx context.Context, r Request) (store.Filing, error) {
 		return store.Filing{}, fmt.Errorf("filing the message copy: %w", err)
 	}
 
+	// The original message, byte for byte, beside the copy. It is not linked as an
+	// attachment: that link means a file that came with the email. "File without
+	// attachments" has no original to save.
+	var emlName, emlFileID string
+	if raw != nil {
+		emlName = render.OriginalName(name)
+		emlFile, err := f.Core.PublishFile(ctx, r.Auth, key+"-raw", r.MatterID, emlName, "message/rfc822", mailparse.Sum(raw), raw, origin, r.AttorneyOnly)
+		if err != nil {
+			return store.Filing{}, fmt.Errorf("filing the original message: %w", err)
+		}
+		emlFileID = emlFile.ID
+	}
+
 	// Each real attachment, inline cid images skipped, linked from the copy.
 	var names []string
 	if parsed != nil {
@@ -172,13 +188,13 @@ func (f *Filer) File(ctx context.Context, r Request) (store.Filing, error) {
 		}
 	}
 
-	title, noteBody := Note(m, date, text, body, names, missing, name, r.AttorneyOnly)
+	title, noteBody := Note(m, date, text, body, names, missing, name, emlName, r.AttorneyOnly)
 	note, err := f.Core.CreateNote(ctx, r.Auth, key+"-note", r.MatterID, title, noteBody, []string{"email", tag})
 	if err != nil {
 		return store.Filing{}, fmt.Errorf("writing the note: %w", err)
 	}
 	fl := store.Filing{MessageID: m.ID, MatterID: r.MatterID, RFCMessageID: m.RFCMessageID, NoteID: note.ID, HTMLFileID: htmlFile.ID,
-		FiledBy: r.FiledBy, How: r.How, AttorneyOnly: r.AttorneyOnly}
+		EMLFileID: emlFileID, FiledBy: r.FiledBy, How: r.How, AttorneyOnly: r.AttorneyOnly}
 	if err := f.Store.RecordFiling(ctx, fl, m.Direction); err != nil {
 		return store.Filing{}, err
 	}
@@ -255,10 +271,11 @@ const (
 )
 
 // Note builds the filing note: title "Email: <subject>"; body the From, To, Cc and Date
-// lines, a blank line, the text body, then the attachment names and the full message's
-// file name. A firm-only (attorney_only) filing writes only a pointer to the file,
+// lines, a blank line, the text body, then the attachment names, the full message's
+// file name and the original message's file name. originalName is "" when the message
+// was gone from the mailbox, and the note says so. A firm-only (attorney_only) filing writes only a pointer to the file,
 // because notes carry no firm-only flag.
-func Note(m store.Message, date time.Time, text, html string, attachments, missing []string, fileName string, attorneyOnly bool) (string, string) {
+func Note(m store.Message, date time.Time, text, html string, attachments, missing []string, fileName, originalName string, attorneyOnly bool) (string, string) {
 	if attorneyOnly {
 		return "Email (firm only)", "Filed as firm only; clients can't see it. Open the file."
 	}
@@ -285,7 +302,12 @@ func Note(m store.Message, date time.Time, text, html string, attachments, missi
 	if len(missing) > 0 {
 		fmt.Fprintf(&b, "Attachments not filed (gone from the mailbox): %s\n", strings.Join(missing, ", "))
 	}
-	fmt.Fprintf(&b, "Full message: %s", fileName)
+	fmt.Fprintf(&b, "Full message: %s\n", fileName)
+	if originalName != "" {
+		fmt.Fprintf(&b, "Original message: %s", originalName)
+	} else {
+		b.WriteString("The original message was gone from the mailbox and was not saved.")
+	}
 	return title, b.String()
 }
 

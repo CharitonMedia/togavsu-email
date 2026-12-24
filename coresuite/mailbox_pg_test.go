@@ -1,6 +1,7 @@
 package coresuite_test
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -16,6 +17,7 @@ import (
 	"github.com/CharitonMedia/togavsu/pkg/modulekit/coretest"
 
 	email "github.com/CharitonMedia/togavsu-email"
+	"github.com/CharitonMedia/togavsu-email/internal/coreapi"
 	"github.com/CharitonMedia/togavsu-email/internal/server"
 	"github.com/CharitonMedia/togavsu-email/internal/testmail"
 )
@@ -151,6 +153,47 @@ func TestMODEML11FilesByAddress(t *testing.T) {
 	k.matched(filingAddr, inbound(clientAddr, filingAddr, "Question", "x"))
 	if fs := k.filings(); len(fs) != 1 || fs[0].MatterID != k.Open || fs[0].How != "auto_address" {
 		t.Fatalf("filings %+v", fs)
+	}
+}
+
+// The filing permission on the real core: issueMailFilingGrant answers a
+// task_authorization that isn't empty, an automatic filing succeeds with it, and the
+// same permission is refused on a different matter.
+func TestFilingGrantOnTheCore(t *testing.T) {
+	k := newCore(t)
+	ctx := context.Background()
+	k.connect(coretest.Admin, "filing", filingAddr)
+	ans, err := k.m.Core.MatchMail(ctx, coreapi.Service, coreapi.MatchRequest{Addresses: []string{clientAddr}})
+	if err != nil || ans.MatchToken == "" {
+		t.Fatalf("match: %+v %v", ans, err)
+	}
+	grant, err := k.m.Core.FilingGrant(ctx, ans.MatchToken, k.Open, "grant-test-"+randomHex(4))
+	if err != nil || grant == "" {
+		t.Fatalf("grant %q: %v", grant, err)
+	}
+	data := []byte("synthetic original")
+	sum := sha256.Sum256(data)
+	if _, err := k.m.Core.PublishFile(ctx, coreapi.Task(grant), "grant-test-own-"+randomHex(4), k.Open, "grant-test.eml", "message/rfc822",
+		hex.EncodeToString(sum[:]), data, "received", false); err != nil {
+		t.Fatalf("the permission on its own matter: %v", err)
+	}
+	other, _ := k.Matter("Estate of Harlow II", "", nil)
+	before := len(k.coreFiles(other)) + len(k.coreNotes(other))
+	if _, err := k.m.Core.PublishFile(ctx, coreapi.Task(grant), "grant-test-other-"+randomHex(4), other, "grant-test.eml", "message/rfc822",
+		hex.EncodeToString(sum[:]), data, "received", false); err == nil {
+		t.Fatal("the permission filed a file to another matter")
+	}
+	if _, err := k.m.Core.CreateNote(ctx, coreapi.Task(grant), "grant-test-note-"+randomHex(4), other, "Email: synthetic", "Synthetic.", []string{"email"}); err == nil {
+		t.Fatal("the permission wrote a note to another matter")
+	}
+	if n := len(k.coreFiles(other)) + len(k.coreNotes(other)); n != before {
+		t.Fatalf("the other matter went from %d files and notes to %d", before, n)
+	}
+	// The automatic filing asks for its own permission and files with it; an empty one
+	// would have sent the message to the queue.
+	k.matched(filingAddr, inbound(clientAddr, filingAddr, "Question", "x"))
+	if fs := k.filings(); len(fs) != 1 || fs[0].MatterID != k.Open || fs[0].How != "auto_address" {
+		t.Fatalf("filings %+v; statuses %v; log %s", fs, k.statuses(), k.logs.String())
 	}
 }
 
@@ -341,14 +384,42 @@ func withParts(m testmail.Msg) testmail.Msg {
 	return m
 }
 
-// MOD-EML-21: a filing with two attachments and an inline image makes three core files,
-// two attachment links and one note tagged email and email-in.
+// MOD-EML-21: a filing with two attachments and an inline image makes four core files
+// (the HTML copy, the original .eml and the two attachments), two attachment links and
+// one note tagged email and email-in. The .eml is the message the mailbox served, byte
+// for byte, and carries no link.
 func TestMODEML21FilesLinksAndNote(t *testing.T) {
 	k := newCore(t)
 	k.connect(coretest.Admin, "filing", filingAddr)
-	k.matched(filingAddr, withParts(inbound(clientAddr, filingAddr, "Will", "x")))
-	if n := len(k.coreFiles(k.Open)); n != 3 {
+	raw := withParts(inbound(clientAddr, filingAddr, "Will", "x")).Raw()
+	k.box(filingAddr).Deliver("INBOX", raw)
+	k.sync()
+	files := k.coreFiles(k.Open)
+	if n := len(files); n != 4 {
 		t.Fatalf("%d files", n)
+	}
+	fs := k.filings()
+	if len(fs) != 1 {
+		t.Fatalf("filings %+v", fs)
+	}
+	f, err := k.store().Filing(context.Background(), fs[0].MessageID)
+	if err != nil || f.EMLFileID == "" {
+		t.Fatalf("the filing names no original: %+v %v", f, err)
+	}
+	eml := k.Admin.Must(http.StatusOK, http.MethodGet, "/api/v1/files/"+f.EMLFileID, nil).JSON
+	copyFile := k.Admin.Must(http.StatusOK, http.MethodGet, "/api/v1/files/"+f.HTMLFileID, nil).JSON
+	if want := strings.TrimSuffix(str(t, copyFile, "name"), ".html") + ".eml"; str(t, eml, "name") != want {
+		t.Fatalf("original named %s, want %s", str(t, eml, "name"), want)
+	}
+	got := k.Admin.Must(http.StatusOK, http.MethodGet, "/api/v1/files/"+f.EMLFileID+"/versions/"+str(t, eml, "current_version_id")+"/download", nil).Body
+	if sha256.Sum256([]byte(got)) != sha256.Sum256(raw) {
+		t.Fatalf("the saved original differs from the message the mailbox served: %d bytes, want %d", len(got), len(raw))
+	}
+	if links := list(t, k.Admin.Must(http.StatusOK, http.MethodGet, "/api/v1/files/"+f.HTMLFileID+"/links", nil).Body); len(links) != 2 {
+		t.Fatalf("links on the copy %v, want the two attachments", links)
+	}
+	if links := list(t, k.Admin.Must(http.StatusOK, http.MethodGet, "/api/v1/files/"+f.EMLFileID+"/links", nil).Body); len(links) != 0 {
+		t.Fatalf("links on the original %v, want none", links)
 	}
 	notes := k.coreNotes(k.Open)
 	if len(notes) != 1 || !strings.Contains(stringify(notes[0]["tags"]), "email-in") {
@@ -374,14 +445,14 @@ func TestMODEML22SanitizedCopy(t *testing.T) {
 	}
 }
 
-// MOD-EML-23: a filing interrupted after the second upload and resumed ends with three
+// MOD-EML-23: a filing interrupted after the second upload and resumed ends with four
 // files and one note.
 func TestMODEML23ResumedFiling(t *testing.T) {
 	k := newCore(t)
 	k.connect(coretest.Admin, "filing", filingAddr)
 	k.matched(filingAddr, withParts(inbound(clientAddr, filingAddr, "Resume", "x")))
 	k.sync()
-	if len(k.coreFiles(k.Open)) != 3 || len(k.coreNotes(k.Open)) != 1 {
+	if len(k.coreFiles(k.Open)) != 4 || len(k.coreNotes(k.Open)) != 1 {
 		t.Fatal("a resumed filing duplicated files or notes")
 	}
 }
@@ -422,8 +493,9 @@ func TestMODEML26OutboundFromSent(t *testing.T) {
 	k.connect(coretest.Attorney, "personal", "ada@"+firmDomain)
 	k.box("ada@"+firmDomain).Deliver("Sent", inbound("ada@"+firmDomain, clientAddr, "Update", "x").Raw())
 	k.sync()
+	// The HTML copy and the original .eml.
 	files := k.coreFiles(k.Open)
-	if len(files) != 1 || files[0]["origin"] != "firm" {
+	if len(files) != 2 || files[0]["origin"] != "firm" || files[1]["origin"] != "firm" {
 		t.Fatalf("files %v", files)
 	}
 }
@@ -570,7 +642,7 @@ func TestMODEML40AddinTwice(t *testing.T) {
 	if n := len(k.coreNotes(k.Open)); n != 1 {
 		t.Fatalf("%d notes", n)
 	}
-	if n := len(k.coreFiles(k.Open)); n != 3 {
+	if n := len(k.coreFiles(k.Open)); n != 4 {
 		t.Fatalf("%d files", n)
 	}
 }

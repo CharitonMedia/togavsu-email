@@ -69,7 +69,8 @@ func attachmentSums(t *testing.T, raw []byte) map[string]string {
 }
 
 // MOD-EML-35: quick email with a matter and a matter file sends once and files one
-// HTML copy and one note; the attachment is the file version's bytes.
+// HTML copy, the sent message itself (.eml) and one note; the attachment is the file
+// version's bytes.
 func TestMODEML35QuickEmailWithMatterFile(t *testing.T) {
 	e := newEnv(t)
 	e.connect(e.attorney, "personal", jordanAddr)
@@ -88,8 +89,11 @@ func TestMODEML35QuickEmailWithMatterFile(t *testing.T) {
 		t.Fatalf("attachment sha %s, file %s", got, f.Versions[0].SHA256)
 	}
 	files := e.core.FilesOn(e.m42.ID)
-	if len(files)-before != 1 {
+	if len(files)-before != 2 {
 		t.Fatalf("files %d -> %d", before, len(files))
+	}
+	if eml := emlFile(t, files); !bytes.Equal(eml.Versions[0].Data, sent[0].Raw) || eml.Origin != "firm" {
+		t.Fatalf("the saved original is not the sent message: origin %s, %d bytes, sent %d", eml.Origin, len(eml.Versions[0].Data), len(sent[0].Raw))
 	}
 	if links := e.core.LinksFrom(htmlFile(t, files).ID); len(links) != 1 || links[0].To != f.ID {
 		t.Fatalf("the copy links %+v, want the matter file", links)
@@ -195,6 +199,14 @@ func TestMODEML40AddinTwice(t *testing.T) {
 	}
 	if n := len(e.core.NotesOn(e.m42.ID)); n != 1 {
 		t.Fatalf("%d notes", n)
+	}
+	// The HTML copy, the item itself as the add-in sent it, and the two attachments.
+	files := e.core.FilesOn(e.m42.ID)
+	if len(files) != 4 {
+		t.Fatalf("%d files", len(files))
+	}
+	if eml := emlFile(t, files); !bytes.Equal(eml.Versions[0].Data, raw) {
+		t.Fatal("the saved original is not the item the add-in sent")
 	}
 }
 

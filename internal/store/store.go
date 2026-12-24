@@ -766,6 +766,9 @@ type Filing struct {
 	RFCMessageID string `json:"rfc_message_id"`
 	NoteID       string `json:"note_id"`
 	HTMLFileID   string `json:"html_file_id"`
+	// EMLFileID is the core file holding the original message, or "" when the message
+	// was filed before originals were saved or was gone from the mailbox.
+	EMLFileID    string `json:"eml_file_id,omitempty"`
 	FiledBy      string `json:"filed_by,omitempty"`
 	How          string `json:"how"`
 	AttorneyOnly bool   `json:"attorney_only"`
@@ -805,8 +808,8 @@ func (s *Store) RecordFiling(ctx context.Context, f Filing, direction string) er
 	}
 	defer tx.Rollback()
 	now := s.ms()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO filings (message_id, matter_id, rfc_message_id, note_id, html_file_id, filed_by, how, attorney_only, filed_at)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (message_id) DO NOTHING`, f.MessageID, f.MatterID, f.RFCMessageID, f.NoteID, f.HTMLFileID, nullStr(f.FiledBy), f.How, f.AttorneyOnly, now); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO filings (message_id, matter_id, rfc_message_id, note_id, html_file_id, eml_file_id, filed_by, how, attorney_only, filed_at)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (message_id) DO NOTHING`, f.MessageID, f.MatterID, f.RFCMessageID, f.NoteID, f.HTMLFileID, nullStr(f.EMLFileID), nullStr(f.FiledBy), f.How, f.AttorneyOnly, now); err != nil {
 		return err
 	}
 	inbound := any(nil)
@@ -829,7 +832,7 @@ last_inbound_at = COALESCE(EXCLUDED.last_inbound_at, matter_mail.last_inbound_at
 	return tx.Commit()
 }
 
-const filingCols = `f.message_id, f.matter_id, f.rfc_message_id, f.note_id, f.html_file_id, COALESCE(f.filed_by, ''), f.how, f.attorney_only, f.filed_at,
+const filingCols = `f.message_id, f.matter_id, f.rfc_message_id, f.note_id, f.html_file_id, COALESCE(f.eml_file_id, ''), COALESCE(f.filed_by, ''), f.how, f.attorney_only, f.filed_at,
 m.subject, m.from_addr, m.direction, m.thread_key, m.sent_at`
 
 func scanFilings(rows *sql.Rows) ([]Filing, error) {
@@ -838,7 +841,7 @@ func scanFilings(rows *sql.Rows) ([]Filing, error) {
 	for rows.Next() {
 		var f Filing
 		var sent sql.NullInt64
-		if err := rows.Scan(&f.MessageID, &f.MatterID, &f.RFCMessageID, &f.NoteID, &f.HTMLFileID, &f.FiledBy, &f.How, &f.AttorneyOnly, &f.FiledAt,
+		if err := rows.Scan(&f.MessageID, &f.MatterID, &f.RFCMessageID, &f.NoteID, &f.HTMLFileID, &f.EMLFileID, &f.FiledBy, &f.How, &f.AttorneyOnly, &f.FiledAt,
 			&f.Subject, &f.FromAddr, &f.Direction, &f.ThreadKey, &sent); err != nil {
 			return nil, err
 		}

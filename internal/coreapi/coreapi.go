@@ -323,13 +323,20 @@ func (c *Client) MatchMail(ctx context.Context, a Auth, r MatchRequest) (MatchAn
 }
 
 // FilingGrant asks for a task authorization to file one message to one matter (CORE-27).
+// The core answers it in task_authorization. An empty one is an error: filing without it
+// would run as the module's own service call, with no limit to the one matter.
 func (c *Client) FilingGrant(ctx context.Context, matchToken, matterID, messageKey string) (string, error) {
 	var out struct {
-		Authorization string `json:"authorization"`
+		TaskAuthorization string `json:"task_authorization"`
 	}
-	err := c.Call(ctx, http.MethodPost, "/api/v1/mail/filing-grants", Service, "",
-		map[string]string{"match_token": matchToken, "matter_id": matterID, "message_key": messageKey}, &out)
-	return out.Authorization, err
+	if err := c.Call(ctx, http.MethodPost, "/api/v1/mail/filing-grants", Service, "",
+		map[string]string{"match_token": matchToken, "matter_id": matterID, "message_key": messageKey}, &out); err != nil {
+		return "", err
+	}
+	if out.TaskAuthorization == "" {
+		return "", errors.New("the core's filing grant carried no task authorization")
+	}
+	return out.TaskAuthorization, nil
 }
 
 // Matter is the part of a core matter the module reads.

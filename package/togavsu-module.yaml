@@ -345,9 +345,10 @@ help:
         - On a matter, the **Mail** tab lists every message filed to the matter, grouped by
           thread, and the **Recent mail** panel shows the five newest.
 
-        A filed message lands on the matter as an HTML copy with its links kept. Its
-        attachments become separate files, linked to it, and one note records the filing.
-        Doc Tender then names and folders those files like any other arriving file.
+        A filed message lands on the matter as an HTML copy with its links kept. The
+        original message is saved beside it, unchanged, as a file ending in .eml. Its
+        attachments become separate files, linked to the copy, and one note records the
+        filing. Doc Tender then names and folders those files like any other arriving file.
 
         Each email screen can be arranged with **Customize**: move panels up or down,
         move them to the side column, hide them, or save the setup under a name. If you
@@ -376,7 +377,8 @@ help:
         - **Personal**: one person's mailbox. Anyone on staff can connect their own; the
           admin can connect one for someone else. Filed mail gets a Filed label and stays.
         - **Filing**: the firm's client mailbox (for example clients@). Mail is deleted from
-          the mailbox after a clean filing. Plus addressing (filing+2026-0042@) is on.
+          the mailbox after a clean filing. The original message is saved on the matter
+          first. Plus addressing (filing+2026-0042@) is on.
         - **Court**: the e-filing notice mailbox. Filed notices are marked read and moved to
           a Filed folder, the only choice a court account has. Sending starts off.
 

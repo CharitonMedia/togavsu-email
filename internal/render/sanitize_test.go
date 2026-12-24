@@ -45,4 +45,7 @@ func TestFileName(t *testing.T) {
 	if got := FileName(d, "   "); got != "email-2026-11-02-no-subject.html" {
 		t.Fatal(got)
 	}
+	if got := OriginalName("email-2026-11-02-no-subject.html"); got != "email-2026-11-02-no-subject.eml" {
+		t.Fatalf("original name %s", got)
+	}
 }

@@ -212,6 +212,12 @@ func FileName(date time.Time, subject string) string {
 	return "email-" + date.UTC().Format("2006-01-02") + "-" + slug + ".html"
 }
 
+// OriginalName is the original message's file name: the filed copy's name with .eml in
+// place of .html.
+func OriginalName(copyName string) string {
+	return strings.TrimSuffix(copyName, ".html") + ".eml"
+}
+
 // Text reads the visible text of an HTML body, for a note when the message has no text
 // part.
 func Text(src string) string {

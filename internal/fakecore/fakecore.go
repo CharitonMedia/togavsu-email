@@ -157,6 +157,9 @@ type Core struct {
 	publishes     int
 	// FailNotes makes the next n createNote calls answer 500.
 	FailNotes int
+	// EmptyFilingGrants makes issueMailFilingGrant answer 201 with an empty
+	// task_authorization.
+	EmptyFilingGrants bool
 	// ChunkSize is the upload chunk size the fake hands out.
 	ChunkSize int64
 	// Log is every call as "METHOD /path actor".
@@ -737,7 +740,11 @@ func (c *Core) filingGrant(w http.ResponseWriter, r *http.Request, _ actor) {
 	}
 	tok := "grant-" + ids2()
 	c.grants[tok] = &grant{matterID: req.MatterID, messageKey: req.MessageKey}
-	writeJSON(w, http.StatusCreated, map[string]any{"authorization": tok, "expires_at": time.Now().Add(filingGrantTTL).UTC().Format(time.RFC3339)})
+	if c.EmptyFilingGrants {
+		tok = ""
+	}
+	// The field name is the real core's (MailFilingAuthorization.TaskAuthorization).
+	writeJSON(w, http.StatusCreated, map[string]any{"task_authorization": tok, "expires_at": time.Now().Add(filingGrantTTL).UTC().Format(time.RFC3339)})
 }
 
 func (c *Core) matterJSON(m *Matter) map[string]any {

@@ -38,8 +38,9 @@ func htmlFile(t *testing.T, files []*fakecore.File) *fakecore.File {
 	return nil
 }
 
-// MOD-EML-21: two attachments and an inline image give three files, two links and one
-// note tagged email and email-in.
+// MOD-EML-21: two attachments and an inline image give four files (the HTML copy, the
+// original .eml and the two attachments), two links and one note tagged email and
+// email-in.
 func TestMODEML21FilesLinksAndNote(t *testing.T) {
 	e := newEnv(t)
 	e.connect(e.admin, "filing", filingAddr)
@@ -47,7 +48,7 @@ func TestMODEML21FilesLinksAndNote(t *testing.T) {
 	e.sync()
 	e.filedTo(t, e.m42.ID, "auto_address")
 	files := e.core.FilesOn(e.m42.ID)
-	if len(files) != 3 {
+	if len(files) != 4 {
 		t.Fatalf("%d files", len(files))
 	}
 	h := htmlFile(t, files)
@@ -93,7 +94,7 @@ func TestMODEML22SanitizedCopy(t *testing.T) {
 }
 
 // MOD-EML-23: a filing interrupted after the second upload ends, once resumed, with
-// three files and one note.
+// four files and one note.
 func TestMODEML23ResumedFiling(t *testing.T) {
 	e := newEnv(t)
 	e.connect(e.admin, "filing", filingAddr)
@@ -111,7 +112,7 @@ func TestMODEML23ResumedFiling(t *testing.T) {
 	e.advance(2 * time.Hour)
 	e.sync()
 	e.filedTo(t, e.m42.ID, "")
-	if n := len(e.core.FilesOn(e.m42.ID)); n != 3 {
+	if n := len(e.core.FilesOn(e.m42.ID)); n != 4 {
 		t.Fatalf("%d files after resuming", n)
 	}
 	if n := len(e.core.NotesOn(e.m42.ID)); n != 1 {
@@ -164,7 +165,8 @@ type queueRow struct {
 }
 
 // MOD-EML-25: a message gone at filing time stays queued, then files without its
-// attachments, naming them in the note.
+// attachments, naming them in the note. There is no original to save, and the note
+// says so.
 func TestMODEML25GoneAtFilingTime(t *testing.T) {
 	e := newEnv(t)
 	e.connect(e.admin, "filing", filingAddr)
@@ -187,8 +189,16 @@ func TestMODEML25GoneAtFilingTime(t *testing.T) {
 	}
 	e.json(http.StatusOK, http.MethodPost, "/api/queue/"+row.ID+"/file", e.staff, map[string]any{"matter_id": e.m42.ID, "without_attachments": true}, nil)
 	notes := e.core.NotesOn(e.m42.ID)
-	if len(notes) != 1 || !contains(notes[0].Body, "lease.pdf", "photo.jpg") {
+	if len(notes) != 1 || !contains(notes[0].Body, "lease.pdf", "photo.jpg", "The original message was gone from the mailbox and was not saved.") ||
+		strings.Contains(notes[0].Body, "Original message:") {
 		t.Fatalf("notes %+v", notes)
+	}
+	files := e.core.FilesOn(e.m42.ID)
+	if len(files) != 1 || !strings.HasSuffix(files[0].Name, ".html") {
+		t.Fatalf("files %+v, want the HTML copy only", files)
+	}
+	if n := e.count(`SELECT count(*) FROM filings WHERE eml_file_id IS NULL`); n != 1 {
+		t.Fatalf("%d filings without an original, want 1", n)
 	}
 	if !strings.Contains(string(htmlFile(t, e.core.FilesOn(e.m42.ID)).Versions[0].Data), "papers") {
 		t.Fatal("the stored body is not in the copy")
