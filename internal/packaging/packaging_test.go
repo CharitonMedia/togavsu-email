@@ -53,7 +53,7 @@ func TestBuildSignsTheInstallablePackage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v.ModuleID != email.ID || v.Version != "1.0.3" || len(ms) != 5 {
+	if v.ModuleID != email.ID || v.Version != "1.0.3" || len(ms) != 6 {
 		t.Fatalf("verified %s %s, %d migrations", v.ModuleID, v.Version, len(ms))
 	}
 	pkg, err := modulekit.ReadPackage(packageBytes(t, signed))
@@ -164,13 +164,13 @@ func TestSignedPackageRefusesTamperAndUntrustedSigner(t *testing.T) {
 func TestBuildRefusesWhatTheCoreRefuses(t *testing.T) {
 	_, priv := kittest.Key(t)
 	files := kittest.Files(t)
-	files["migrations/0006_bad.sql"] = []byte("CREATE TABLE core.stolen (id int);\n")
+	files["migrations/0007_bad.sql"] = []byte("CREATE TABLE core.stolen (id int);\n")
 	_, _, err := packaging.Build(priv, files)
 	var refs modulekit.Refusals
-	if !errors.As(err, &refs) || refs[0].Kind != modulekit.KindMigration || refs[0].File != "migrations/0006_bad.sql" {
+	if !errors.As(err, &refs) || refs[0].Kind != modulekit.KindMigration || refs[0].File != "migrations/0007_bad.sql" {
 		t.Fatalf("signed a refused package: %v", err)
 	}
-	if _, err := email.Archive(func(f map[string][]byte) { f["migrations/0006_bad.sql"] = files["migrations/0006_bad.sql"] }); err == nil {
+	if _, err := email.Archive(func(f map[string][]byte) { f["migrations/0007_bad.sql"] = files["migrations/0007_bad.sql"] }); err == nil {
 		t.Fatal("archived a refused package")
 	}
 	// The kit's Build won't sign the package directory with its pending list in it.

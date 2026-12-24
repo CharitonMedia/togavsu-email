@@ -2809,6 +2809,10 @@
       "type": "string",
       "description": "Core file id of the saved email"
      },
+     "eml_file_id": {
+      "type": "string",
+      "description": "Core file id of the original message (.eml), exact bytes. Absent when the message was filed before originals were saved, or was gone from the mailbox and filed without attachments"
+     },
      "filed_by": {
       "type": "string"
      },

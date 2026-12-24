@@ -128,7 +128,7 @@ Migrations in `modules/email/package/migrations/`:
    - `message_contacts`: message_id; contact_id (FK core.contacts); address. Primary key (message_id, contact_id).
    - `message_matches`: message_id; matter_id (FK core.matters); via (`token`, `thread`, `address`, `case_number`, `case_number_in_name`, `client_name`, `ai`); rank. Primary key (message_id, matter_id).
 3. `0003_filings.sql`
-   - `filings`: message_id (pk, FK messages); matter_id (FK core.matters); note_id (FK core.notes); html_file_id (FK core.files); filed_by (FK core.users, null when automatic); how (`auto_token`, `auto_thread`, `auto_address`, `auto_court`, `auto_court_name`, `auto_court_ai`, `queue`, `matter_tab`, `addin`, `sent`); attorney_only; filed_at; summary_sent_at. Unique (matter_id, rfc_message_id) through a stored rfc_message_id column.
+   - `filings`: message_id (pk, FK messages); matter_id (FK core.matters); note_id (FK core.notes); html_file_id (FK core.files); eml_file_id (FK core.files, added by `0006`; null for a message filed before originals were saved or filed without attachments); filed_by (FK core.users, null when automatic); how (`auto_token`, `auto_thread`, `auto_address`, `auto_court`, `auto_court_name`, `auto_court_ai`, `queue`, `matter_tab`, `addin`, `sent`); attorney_only; filed_at; summary_sent_at. Unique (matter_id, rfc_message_id) through a stored rfc_message_id column.
    - `queue_actions`: id; message_id; action (`file`, `defer`, `restore`, `dismiss`, `retry`); reason; user_id (FK core.users); at. Append-only.
    - `matter_mail`: matter_id (pk, FK core.matters); filed_count; last_mail_at; last_inbound_at. The `mail` extension; one row per matter that has mail.
 4. `0004_outbound.sql`
@@ -137,8 +137,9 @@ Migrations in `modules/email/package/migrations/`:
    - `summaries`: id; sent_at; recipients; filing_count; unfiled_count.
    - `received_events`: event_id (pk); action; record_id; received_at.
 5. `0005_views.sql`: `CREATE VIEW filed_messages AS SELECT f.matter_id, f.message_id, m.subject, m.direction, m.sent_at, f.html_file_id, f.note_id FROM filings f JOIN messages m ON m.id = f.message_id`.
+6. `0006_original_message.sql`: adds `filings.eml_file_id`, the core file holding the original message. The `filed_messages` view is unchanged.
 
-**Core records used, not copied:** contacts are matched by id (message_contacts); the filed message is a core file (the HTML copy) with each attachment a core file linked to it by an `attachment` file link; the timeline record is one core note on the matter. The note is the filing record people read: title `Email: <subject>` (cut to 200 characters); body the From, To, Cc and Date lines, a blank line, the text body cut to 20,000 characters, then `Attachments: <names>` and `Full message: <file name>`; tags `email` and one of `email-in`, `email-out`, `court-notice`. An attorney-only filing makes the files attorney-only and writes the note with title `Email (attorney only)` and body `Filed as attorney-only; open the file.`, because notes carry no attorney-only flag.
+**Core records used, not copied:** contacts are matched by id (message_contacts); the filed message is a core file (the HTML copy) with each attachment a core file linked to it by an `attachment` file link, and the original message is one more core file (`.eml`, media type `message/rfc822`, the exact bytes) that carries no link; the timeline record is one core note on the matter. The note is the filing record people read: title `Email: <subject>` (cut to 200 characters); body the From, To, Cc and Date lines, a blank line, the text body cut to 20,000 characters, then `Attachments: <names>`, `Full message: <file name>` and `Original message: <name>.eml` (or, when the message was gone from the mailbox, `The original message was gone from the mailbox and was not saved.`); tags `email` and one of `email-in`, `email-out`, `court-notice`. An attorney-only filing makes the files attorney-only and writes the note with title `Email (attorney only)` and body `Filed as attorney-only; open the file.`, because notes carry no attorney-only flag.
 
 ## 5. Provider adapters
 
@@ -276,15 +277,17 @@ Criteria:
 
 ### 8.4 Filing
 
-For a decided match the module: asks for a match token and filing grant (background) or uses the viewer's context token (queue, matter tab, add-in); fetches the raw message into a temporary working copy, checks its SHA-256 against `raw_sha256`, and deletes the copy when done; uploads the HTML copy (`email-<YYYY-MM-DD>-<subject words>.html`, header block plus sanitized body, remote resources stripped, links live); uploads each real attachment under its original name, skipping inline cid images; links the HTML file to each attachment (`attachment`); writes the note; records `filings`, updates `matter_mail`, and runs the account's after-filing action. Origin is `received` for inbound and court mail and `firm` for outbound (CC-5). Doc Tender then names, labels and folders each file.
+For a decided match the module: asks for a match token and filing grant (background) or uses the viewer's context token (queue, matter tab, add-in); fetches the raw message into a temporary working copy, checks its SHA-256 against `raw_sha256`, and deletes the copy when done; uploads the HTML copy (`email-<YYYY-MM-DD>-<subject words>.html`, header block plus sanitized body, remote resources stripped, links live); uploads the original message, byte for byte, under the HTML copy's name with `.eml` in place of `.html` (media type `message/rfc822`, the same origin and firm-only setting as the copy, not linked as an attachment); uploads each real attachment under its original name, skipping inline cid images; links the HTML file to each attachment (`attachment`); writes the note; records `filings`, updates `matter_mail`, and runs the account's after-filing action. Origin is `received` for inbound and court mail and `firm` for outbound (CC-5). Doc Tender then names, labels and folders each file.
+
+The original is saved for all three sources: mail fetched from the mailbox, mail filed from the Outlook add-in, and the copy of mail sent from Togavsu. If saving it fails, the filing fails and the mailbox copy stays. "File without attachments" has no original to save: `eml_file_id` stays empty and the note says so. The background filing grant is the core's `task_authorization`; when the core returns none, the message goes to the unfiled queue as `filing_not_authorized`.
 
 Criteria:
 
-- MOD-EML-21: A filed message with two attachments and one inline image creates three core files (HTML plus two), two `attachment` links from the HTML file, and one note tagged `email` and `email-in`.
+- MOD-EML-21: A filed message with two attachments and one inline image creates four core files (the HTML copy, the original `.eml` and the two attachments), two `attachment` links from the HTML file, and one note tagged `email` and `email-in`.
 - MOD-EML-22: The HTML copy contains no `<script>`, no event-handler attribute, no remote `src`, and keeps every `<a href>` from the source.
-- MOD-EML-23: A filing interrupted after the second upload, then resumed, ends with exactly three files and one note (idempotency keys replay).
+- MOD-EML-23: A filing interrupted after the second upload, then resumed, ends with exactly four files and one note (idempotency keys replay).
 - MOD-EML-24: A filing account's message is deleted at the provider only after the note is written; a court account's message is marked read and moved to Filed and never deleted; a personal account's message gets the Filed label and stays in its folder.
-- MOD-EML-25: When the raw message is gone from the mailbox at filing time, the row stays in the queue with error `message_not_in_mailbox` and offers File without attachments, which files the stored body and lists the missing attachment names in the note.
+- MOD-EML-25: When the raw message is gone from the mailbox at filing time, the row stays in the queue with error `message_not_in_mailbox` and offers File without attachments, which files the stored body, lists the missing attachment names in the note, saves no `.eml` and says in the note that the original was not saved.
 - MOD-EML-26: An outbound message filed from a personal Sent folder creates files with origin `firm` and a note tagged `email-out`.
 - MOD-EML-27: `GET /api/v1/matters/{id}?include=email.mail` returns the filed count and last mail time to every staff, attorney and admin user.
 
@@ -401,7 +404,7 @@ modules/email/
   outlook-addin/             manifest.xml (template), taskpane.html, taskpane.js, connected.html,
                              commands.html, icon-16.png, icon-32.png, icon-80.png
   package/togavsu-module.yaml
-  package/migrations/        0001_accounts.sql through 0005_views.sql
+  package/migrations/        0001_accounts.sql through 0006_original_message.sql
 ```
 
 - `cmd/email/main.go` follows `examples/matter-clock/cmd/matter-clock/main.go`: `serve` reads the Docker secrets `togavsu_api_token`, `togavsu_webhook_secret`, `togavsu_db_role`, `togavsu_db_password` and `togavsu_db_schema`; `package` reads a base64 Ed25519 seed and writes the signed package with `marketplace.Sign` and `marketplace.KeyID`, the marketplace signing path matter-clock uses, printing the PEM public key.
@@ -417,5 +420,4 @@ modules/email/
 - Push delivery (Gmail Pub/Sub, Graph change notifications); the module polls.
 - Automated court document download from e-filing links; filed notices keep their links live.
 - Unified's archive database filing; old cases arrive through the record importer as closed matters.
-- Filing native .eml files, which Doc Tender doesn't read; the HTML copy plus attachments is the filed record, and the raw message's SHA-256 and Message-ID are kept on the message row.
 - Bulk mail and mailing lists.

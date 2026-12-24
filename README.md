@@ -2,16 +2,16 @@
 
 Every 5 minutes by default, Togavsu reads the firm's Gmail, Microsoft 365, Outlook.com, and IMAP mailboxes and files client mail and court notices to the right matter. Mail it can't place waits in the **Unfiled email** queue with the reason.
 
-A filed message lands on the matter as an HTML copy, each attachment as its own file, with one note recording the filing; Doc Tender names and folders the files. Mail sent from a matter files its sent copy back there.
+A filed message lands on the matter as an HTML copy, the original message as an `.eml` file with every header, and each attachment as its own file, with one note recording the filing; Doc Tender names and folders the files. Mail sent from a matter files its sent copy back there.
 
-The module stores each message's cleaned-up text and a fingerprint of the original. At filing time it fetches the original from the mailbox again and checks that it still matches. Reading a message in Togavsu never marks it read in the mailbox.
+The module stores each message's cleaned-up text and a fingerprint of the original. At filing time it fetches the original from the mailbox again, checks that it still matches, and saves it on the matter unchanged. Reading a message in Togavsu never marks it read in the mailbox.
 
 ## Three kinds of account
 
 | Account | Who connects it | After a clean filing, by default |
 | --- | --- | --- |
 | **Personal** | Anyone but an accountant or client, for their own mailbox; an admin can connect one for someone else | Gets a Filed label and stays put |
-| **Filing** (for example clients@) | An admin | Deleted from the mailbox once the note is written |
+| **Filing** (for example clients@) | An admin | Deleted from the mailbox once the original is saved on the matter and the note is written |
 | **Court** (the e-filing notice mailbox) | An admin | Marked read and moved to a Filed folder, the one choice a court account has. Sending starts off |
 
 Personal mail shows only to its owner; admins can pause or remove any account. Filing accounts take plus addresses: mail to `filing+2026-0042@yourfirm.com` files to matter 2026-0042.
@@ -79,7 +79,7 @@ An admin types `email` under **Remove** on the Email card to remove it. A reinst
 
 ## Day to day
 
-Unfiled mail waits under **Communications > Unfiled email**. **File** shows a preview beside a matter picker with suggestions first. To put a message off, **Defer** moves it to a Review-Later folder in the mailbox. **Dismiss** asks for a reason and, on a filing account, deletes the message. If the mailbox lost a message, **File without attachments** files the stored text and names the missing attachments in the note.
+Unfiled mail waits under **Communications > Unfiled email**. **File** shows a preview beside a matter picker with suggestions first. To put a message off, **Defer** moves it to a Review-Later folder in the mailbox. **Dismiss** asks for a reason and, on a filing account, deletes the message. If the mailbox lost a message, **File without attachments** files the stored text and names the missing attachments in the note. The original message can't be saved in that case, and the note says so.
 
 Send from **Quick create > New email** or **Email the client** on a matter. Attachments come from the matter's files, up to 20 MB in all.
 
