@@ -2,6 +2,7 @@ package coresuite_test
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"strings"
@@ -141,7 +142,11 @@ func (k *kcore) checkUnshared(messageID, title, text string, attachments int) st
 			note = n
 		}
 	}
-	if s := stringify(note); note == nil || !strings.Contains(s, title) || !strings.Contains(s, text) || strings.Contains(s, "firm only") {
+	raw, err := json.Marshal(note)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := string(raw); note == nil || !strings.Contains(s, title) || !strings.Contains(s, text) || strings.Contains(s, "firm only") {
 		t.Errorf("%s: the note doesn't hold the mail: %s", title, s)
 	}
 	k.clientCannotReadNote(f.NoteID, text)
