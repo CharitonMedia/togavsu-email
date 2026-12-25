@@ -13,7 +13,7 @@ import (
 
 // Keeping what a person typed across a layout change. A layout change (Customize, Done,
 // opening a setup, a panel's buttons) loads the screen again from its address, which
-// would drop an unsent New email or a File email's Attorney only choice. The staff frame
+// would drop an unsent New email. The staff frame
 // is sandboxed without same-origin or modals, so the page has no browser storage and no
 // confirm dialog. Instead the page script posts the typed fields with the layout form
 // (or, for Customize and Done, which are links, in a separate small form to
@@ -47,7 +47,7 @@ const keepPrefix = "keep."
 const keptOn = "1"
 
 // keptPages are the screens that keep what was typed.
-var keptPages = map[string]bool{pageCompose: true, pageFile: true}
+var keptPages = map[string]bool{pageCompose: true}
 
 type keptDraft struct {
 	values  map[string]string

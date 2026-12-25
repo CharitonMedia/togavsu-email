@@ -53,9 +53,8 @@ type Request struct {
 	How      string
 	// Auth is the viewer's context token (queue, matter tab, add-in) or the background
 	// filing grant.
-	Auth         coreapi.Auth
-	FiledBy      string // the user, or "" when automatic
-	AttorneyOnly bool
+	Auth    coreapi.Auth
+	FiledBy string // the user, or "" when automatic
 	// WithoutAttachments files the stored body only (the raw message is gone).
 	WithoutAttachments bool
 	// Raw, when set, is the message itself (the add-in's item, a sent copy), so nothing
@@ -119,9 +118,6 @@ func (f *Filer) File(ctx context.Context, r Request) (store.Filing, error) {
 	// A different kind of filing of the same message gets its own keys, so the core
 	// never sees one key with two bodies.
 	key := "eml-" + m.ID
-	if r.AttorneyOnly {
-		key += "-ao"
-	}
 	if r.WithoutAttachments {
 		key += "-body"
 	}
@@ -147,7 +143,7 @@ func (f *Filer) File(ctx context.Context, r Request) (store.Filing, error) {
 	}
 	doc := []byte(render.Document(h, body, text))
 	name := render.FileName(date, m.Subject)
-	htmlFile, err := f.Core.PublishFile(ctx, r.Auth, key+"-html", r.MatterID, name, "text/html; charset=utf-8", mailparse.Sum(doc), doc, origin, r.AttorneyOnly)
+	htmlFile, err := f.Core.PublishFile(ctx, r.Auth, key+"-html", r.MatterID, name, "text/html; charset=utf-8", mailparse.Sum(doc), doc, origin)
 	if err != nil {
 		return store.Filing{}, fmt.Errorf("filing the message copy: %w", err)
 	}
@@ -158,7 +154,7 @@ func (f *Filer) File(ctx context.Context, r Request) (store.Filing, error) {
 	var emlName, emlFileID string
 	if raw != nil {
 		emlName = render.OriginalName(name)
-		emlFile, err := f.Core.PublishFile(ctx, r.Auth, key+"-raw", r.MatterID, emlName, "message/rfc822", mailparse.Sum(raw), raw, origin, r.AttorneyOnly)
+		emlFile, err := f.Core.PublishFile(ctx, r.Auth, key+"-raw", r.MatterID, emlName, "message/rfc822", mailparse.Sum(raw), raw, origin)
 		if err != nil {
 			return store.Filing{}, fmt.Errorf("filing the original message: %w", err)
 		}
@@ -172,7 +168,7 @@ func (f *Filer) File(ctx context.Context, r Request) (store.Filing, error) {
 			afID, ok := r.Existing[p.SHA256]
 			if !ok {
 				pk := fmt.Sprintf("%s-part-%d", key, p.Index)
-				af, err := f.Core.PublishFile(ctx, r.Auth, pk, r.MatterID, p.Filename, p.MediaType, p.SHA256, p.Data, origin, r.AttorneyOnly)
+				af, err := f.Core.PublishFile(ctx, r.Auth, pk, r.MatterID, p.Filename, p.MediaType, p.SHA256, p.Data, origin)
 				if err != nil {
 					return store.Filing{}, fmt.Errorf("filing attachment %s: %w", p.Filename, err)
 				}
@@ -188,13 +184,13 @@ func (f *Filer) File(ctx context.Context, r Request) (store.Filing, error) {
 		}
 	}
 
-	title, noteBody := Note(m, date, text, body, names, missing, name, emlName, r.AttorneyOnly)
+	title, noteBody := Note(m, date, text, body, names, missing, name, emlName)
 	note, err := f.Core.CreateNote(ctx, r.Auth, key+"-note", r.MatterID, title, noteBody, []string{"email", tag})
 	if err != nil {
 		return store.Filing{}, fmt.Errorf("writing the note: %w", err)
 	}
 	fl := store.Filing{MessageID: m.ID, MatterID: r.MatterID, RFCMessageID: m.RFCMessageID, NoteID: note.ID, HTMLFileID: htmlFile.ID,
-		EMLFileID: emlFileID, FiledBy: r.FiledBy, How: r.How, AttorneyOnly: r.AttorneyOnly}
+		EMLFileID: emlFileID, FiledBy: r.FiledBy, How: r.How}
 	if err := f.Store.RecordFiling(ctx, fl, m.Direction); err != nil {
 		return store.Filing{}, err
 	}
@@ -273,12 +269,8 @@ const (
 // Note builds the filing note: title "Email: <subject>"; body the From, To, Cc and Date
 // lines, a blank line, the text body, then the attachment names, the full message's
 // file name and the original message's file name. originalName is "" when the message
-// was gone from the mailbox, and the note says so. A firm-only (attorney_only) filing writes only a pointer to the file,
-// because notes carry no firm-only flag.
-func Note(m store.Message, date time.Time, text, html string, attachments, missing []string, fileName, originalName string, attorneyOnly bool) (string, string) {
-	if attorneyOnly {
-		return "Email (firm only)", "Filed as firm only; clients can't see it. Open the file."
-	}
+// was gone from the mailbox, and the note says so.
+func Note(m store.Message, date time.Time, text, html string, attachments, missing []string, fileName, originalName string) (string, string) {
 	subject := m.Subject
 	if strings.TrimSpace(subject) == "" {
 		subject = "(no subject)"

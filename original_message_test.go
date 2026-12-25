@@ -123,30 +123,6 @@ func TestOriginalMessageFailureKeepsMailboxCopy(t *testing.T) {
 	}
 }
 
-// A firm-only filing saves a firm-only original, and the filing JSON names it.
-func TestOriginalMessageFirmOnly(t *testing.T) {
-	e := newEnv(t)
-	e.connect(e.admin, "filing", filingAddr)
-	e.box(filingAddr).Deliver("INBOX", withParts(msg("stranger@unknown.example.test", filingAddr, "Firm only subject", "x")).Raw())
-	e.sync()
-	row := e.queued(t, "")
-	var f struct {
-		HTMLFileID string `json:"html_file_id"`
-		EMLFileID  string `json:"eml_file_id"`
-	}
-	e.json(http.StatusOK, http.MethodPost, "/api/queue/"+row.ID+"/file", e.staff, map[string]any{"matter_id": e.m42.ID, "attorney_only": true}, &f)
-	eml := emlFile(t, e.core.FilesOn(e.m42.ID))
-	if !eml.AttorneyOnly || eml.CreatedBy != e.staff.ID {
-		t.Fatalf("original %+v", eml)
-	}
-	if f.EMLFileID != eml.ID || f.HTMLFileID == "" {
-		t.Fatalf("filing JSON %+v, want eml_file_id %s", f, eml.ID)
-	}
-	if n := e.core.NotesOn(e.m42.ID); len(n) != 1 || n[0].Title != "Email (firm only)" || n[0].Body != "Filed as firm only; clients can't see it. Open the file." {
-		t.Fatalf("notes %+v", n)
-	}
-}
-
 // A sent email with no attachments saves the message that was sent.
 func TestOriginalMessageOfSentMail(t *testing.T) {
 	e := newEnv(t)

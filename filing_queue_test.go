@@ -2,6 +2,7 @@ package email_test
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"regexp"
@@ -409,34 +410,102 @@ func TestMODEML33RematchOnEventAndSweep(t *testing.T) {
 	t.Run("sweep", func(t *testing.T) { run(t, false) })
 }
 
-// Firm-only mail (attorney_only): staff file it that way, and every attorney, staff
-// member and admin who may read the matter sees it in the matter's mail, in search and
-// as a message. The files are marked attorney_only, so clients can't see them, and an
-// accountant reading the matter's mail is refused.
-func TestStaffFileAndSeeFirmOnlyMail(t *testing.T) {
+// An older caller may still send attorney_only. It is ignored: the files are ordinary
+// matter files, the note holds the mail, and the filing isn't marked.
+func TestFilingIgnoresAttorneyOnlyFromAnOlderCaller(t *testing.T) {
+	e := newEnv(t)
+	e.connect(e.admin, "filing", filingAddr)
+	e.box(filingAddr).Deliver("INBOX", withParts(msg("stranger@unknown.example.test", filingAddr, "Older caller subject", "older caller text")).Raw())
+	e.sync()
+	row := e.queued(t, "")
+	var filed struct {
+		AttorneyOnly bool   `json:"attorney_only"`
+		HTMLFileID   string `json:"html_file_id"`
+		EMLFileID    string `json:"eml_file_id"`
+	}
+	e.json(http.StatusOK, http.MethodPost, "/api/queue/"+row.ID+"/file", e.staff, map[string]any{"matter_id": e.m42.ID, "attorney_only": true}, &filed)
+	if filed.AttorneyOnly || filed.HTMLFileID == "" || filed.EMLFileID == "" {
+		t.Fatalf("filing %+v", filed)
+	}
+	files := e.core.FilesOn(e.m42.ID)
+	if len(files) != 4 {
+		t.Fatalf("%d files, want the copy, the original and two attachments", len(files))
+	}
+	for _, f := range files {
+		if f.AttorneyOnly || f.CreatedBy != e.staff.ID {
+			t.Fatalf("file %+v", f)
+		}
+	}
+	n := e.core.NotesOn(e.m42.ID)
+	if len(n) != 1 || n[0].Title != "Email: Older caller subject" || !contains(n[0].Body, "older caller text", "Full message: ", "Original message: ") {
+		t.Fatalf("notes %+v", n)
+	}
+	if got := e.count(`SELECT count(*) FROM filings WHERE attorney_only`); got != 0 {
+		t.Fatalf("%d filings marked attorney_only", got)
+	}
+}
+
+// The same from the Outlook add-in: attorney_only from an older add-in is ignored.
+func TestAddinFilingIgnoresAttorneyOnly(t *testing.T) {
+	e := newEnv(t)
+	e.connect(e.attorney, "personal", jordanAddr)
+	dev := e.core.NewDevice(e.attorney)
+	raw := msg(patAddr, jordanAddr, "Older add-in subject", "older add-in text").Raw()
+	code, b := e.addin(http.MethodPost, "/addin/api/file", dev, map[string]any{"matter_id": e.m42.ID,
+		"raw_base64": base64.StdEncoding.EncodeToString(raw), "attorney_only": true})
+	if code != http.StatusOK && code != http.StatusCreated {
+		t.Fatalf("%d %s", code, b)
+	}
+	files := e.core.FilesOn(e.m42.ID)
+	if len(files) != 2 {
+		t.Fatalf("%d files, want the copy and the original", len(files))
+	}
+	for _, f := range files {
+		if f.AttorneyOnly {
+			t.Fatalf("file %+v", f)
+		}
+	}
+	if n := e.core.NotesOn(e.m42.ID); len(n) != 1 || n[0].Title != "Email: Older add-in subject" || !strings.Contains(n[0].Body, "older add-in text") {
+		t.Fatalf("notes %+v", n)
+	}
+	if got := e.count(`SELECT count(*) FROM filings WHERE attorney_only`); got != 0 {
+		t.Fatalf("%d filings marked attorney_only", got)
+	}
+}
+
+// A filing made firm only before that choice was removed keeps its read rules: every
+// attorney, staff member and admin who may read the matter sees it in the matter's
+// mail, in search and as a message, and nobody else does, even someone the core lets
+// read the matter. The row is marked here as an earlier version left it; nothing in
+// the module sets the mark any more.
+func TestEarlierFirmOnlyFilingKeepsItsReadRules(t *testing.T) {
 	e := newEnv(t)
 	e.connect(e.admin, "filing", filingAddr)
 	e.box(filingAddr).Deliver("INBOX", withParts(msg("stranger@unknown.example.test", filingAddr, "Firm only subject", "x")).Raw())
 	e.sync()
 	row := e.queued(t, "")
-	e.json(http.StatusOK, http.MethodPost, "/api/queue/"+row.ID+"/file", e.staff, map[string]any{"matter_id": e.m42.ID, "attorney_only": true}, nil)
-	files := e.core.FilesOn(e.m42.ID)
-	if len(files) == 0 {
-		t.Fatal("no files")
-	}
-	for _, f := range files {
-		if !f.AttorneyOnly || f.CreatedBy != e.staff.ID {
-			t.Fatalf("file %+v", f)
-		}
-	}
-	if n := e.core.NotesOn(e.m42.ID); len(n) != 1 || n[0].Title != "Email (firm only)" || strings.Contains(n[0].Body, "Firm only subject") {
-		t.Fatalf("notes %+v", n)
-	}
-	for _, u := range []*fakecore.User{e.staff, e.staff2, e.attorney, e.admin} {
+	e.json(http.StatusOK, http.MethodPost, "/api/queue/"+row.ID+"/file", e.staff, map[string]any{"matter_id": e.m42.ID}, nil)
+	// The fake core lets this person read the matter, and the module doesn't count a
+	// client as someone at the firm.
+	both := e.core.AddUser("Casey Both", "staff", "client")
+	threads := func(u *fakecore.User) int {
+		t.Helper()
 		var mail struct{ Threads []struct{ Subject string } }
 		e.json(http.StatusOK, http.MethodGet, "/api/matters/"+e.m42.ID+"/mail", u, nil, &mail)
-		if len(mail.Threads) != 1 || mail.Threads[0].Subject != "Firm only subject" {
-			t.Fatalf("matter mail for %s: %+v", u.ID, mail)
+		return len(mail.Threads)
+	}
+	if n := threads(both); n != 1 {
+		t.Fatalf("before the mark: %d threads for a reader outside the firm", n)
+	}
+	if code, b, _ := e.call(http.MethodGet, "/api/messages/"+row.ID, both, "", nil); code != http.StatusOK {
+		t.Fatalf("before the mark: message %d %s", code, b)
+	}
+	if _, err := e.db.Module.Exec(`UPDATE filings SET attorney_only = true WHERE message_id = $1`, row.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range []*fakecore.User{e.staff, e.staff2, e.attorney, e.admin} {
+		if n := threads(u); n != 1 {
+			t.Fatalf("matter mail for %s: %d threads", u.ID, n)
 		}
 		var found struct{ Data []map[string]any }
 		e.json(http.StatusOK, http.MethodGet, "/api/search?q=Firm+only+subject", u, nil, &found)
@@ -446,6 +515,12 @@ func TestStaffFileAndSeeFirmOnlyMail(t *testing.T) {
 		if code, b, _ := e.call(http.MethodGet, "/api/messages/"+row.ID, u, "", nil); code != http.StatusOK {
 			t.Fatalf("message for %s: %d %s", u.ID, code, b)
 		}
+	}
+	if n := threads(both); n != 0 {
+		t.Fatalf("after the mark: %d threads for a reader outside the firm", n)
+	}
+	if code, b, _ := e.call(http.MethodGet, "/api/messages/"+row.ID, both, "", nil); code == http.StatusOK {
+		t.Fatalf("after the mark: message %d %s", code, b)
 	}
 	accountant := e.core.AddUser("Morgan Accountant", "accountant")
 	client := e.core.AddUser("Casey Client", "client")

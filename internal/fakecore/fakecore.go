@@ -5,10 +5,11 @@
 // matching (CORE-26), the mail filing grant (CORE-27) and device grants (CORE-28).
 //
 // Records live in memory; every record id is also written to the stand-in core schema
-// of the test database, so the module's foreign keys to core records hold. Roles and
-// attorney-only (firm-only) files are applied here the way the core's service layer
-// applies them, so a test sees what a real viewer would: attorneys, staff and admins see
-// them, and clients, accountants and a module reading as itself don't.
+// of the test database, so the module's foreign keys to core records hold. Roles are
+// applied here: attorneys, staff and admins read every matter and its files, and clients
+// and accountants read none. An attorney_only file is also kept from a module reading as
+// itself. The fake has no Share with Client; what a client sees is tested on the real
+// core (coresuite/sharing_pg_test.go).
 package fakecore
 
 import (

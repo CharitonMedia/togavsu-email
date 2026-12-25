@@ -185,9 +185,8 @@ func (s *Server) addinAccount(ctx context.Context, v Viewer, pm *mailparse.Messa
 func (s *Server) addinFile(w http.ResponseWriter, r *http.Request, v Viewer) error {
 	ctx := r.Context()
 	var b struct {
-		MatterID     string `json:"matter_id"`
-		RawBase64    string `json:"raw_base64"`
-		AttorneyOnly bool   `json:"attorney_only"`
+		MatterID  string `json:"matter_id"`
+		RawBase64 string `json:"raw_base64"`
 	}
 	if err := decode(r, &b); err != nil {
 		return err
@@ -243,7 +242,7 @@ func (s *Server) addinFile(w http.ResponseWriter, r *http.Request, v Viewer) err
 	if err := s.Store.SetParts(ctx, stored.ID, send.PartsOf(pm)); err != nil {
 		return err
 	}
-	f, err := s.FileAs(ctx, v, stored, b.MatterID, "addin", b.AttorneyOnly, false, raw)
+	f, err := s.FileAs(ctx, v, stored, b.MatterID, "addin", false, raw)
 	if err != nil {
 		return err
 	}

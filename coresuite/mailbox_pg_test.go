@@ -174,13 +174,13 @@ func TestFilingGrantOnTheCore(t *testing.T) {
 	data := []byte("synthetic original")
 	sum := sha256.Sum256(data)
 	if _, err := k.m.Core.PublishFile(ctx, coreapi.Task(grant), "grant-test-own-"+randomHex(4), k.Open, "grant-test.eml", "message/rfc822",
-		hex.EncodeToString(sum[:]), data, "received", false); err != nil {
+		hex.EncodeToString(sum[:]), data, "received"); err != nil {
 		t.Fatalf("the permission on its own matter: %v", err)
 	}
 	other, _ := k.Matter("Estate of Harlow II", "", nil)
 	before := len(k.coreFiles(other)) + len(k.coreNotes(other))
 	if _, err := k.m.Core.PublishFile(ctx, coreapi.Task(grant), "grant-test-other-"+randomHex(4), other, "grant-test.eml", "message/rfc822",
-		hex.EncodeToString(sum[:]), data, "received", false); err == nil {
+		hex.EncodeToString(sum[:]), data, "received"); err == nil {
 		t.Fatal("the permission filed a file to another matter")
 	}
 	if _, err := k.m.Core.CreateNote(ctx, coreapi.Task(grant), "grant-test-note-"+randomHex(4), other, "Email: synthetic", "Synthetic.", []string{"email"}); err == nil {

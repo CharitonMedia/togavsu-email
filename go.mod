@@ -3,7 +3,7 @@ module github.com/CharitonMedia/togavsu-email
 go 1.27
 
 require (
-	github.com/CharitonMedia/togavsu v1.0.1-rc.2.0.20261219185912-f9ee144ac4d4
+	github.com/CharitonMedia/togavsu v1.0.1-rc.3.0.20261224234332-9c8874403774
 	github.com/emersion/go-imap/v2 v2.0.0-beta.5
 	github.com/emersion/go-message v0.18.1
 	github.com/emersion/go-sasl v0.0.0-20231106173351-e73c9f7bad43

@@ -768,11 +768,13 @@ type Filing struct {
 	HTMLFileID   string `json:"html_file_id"`
 	// EMLFileID is the core file holding the original message, or "" when the message
 	// was filed before originals were saved or was gone from the mailbox.
-	EMLFileID    string `json:"eml_file_id,omitempty"`
-	FiledBy      string `json:"filed_by,omitempty"`
-	How          string `json:"how"`
-	AttorneyOnly bool   `json:"attorney_only"`
-	FiledAt      int64  `json:"filed_at"`
+	EMLFileID string `json:"eml_file_id,omitempty"`
+	FiledBy   string `json:"filed_by,omitempty"`
+	How       string `json:"how"`
+	// AttorneyOnly marks a filing made firm only before that choice was removed. Nothing
+	// sets it now; the read rules still keep such a filing to the firm.
+	AttorneyOnly bool  `json:"attorney_only"`
+	FiledAt      int64 `json:"filed_at"`
 	// Joined from the message.
 	Subject   string `json:"subject"`
 	FromAddr  string `json:"from_addr"`
