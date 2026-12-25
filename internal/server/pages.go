@@ -222,11 +222,8 @@ func (s *Server) fileDialog(w http.ResponseWriter, r *http.Request, v Viewer) er
 			return err
 		}
 	}
-	// A Firm only choice made before a layout change comes back for the same
-	// message and matter (keep.go).
-	kept := s.kept.take(s.now(), v.UserID, pageFile, m.ID)
-	return renderFrame(w, r, fileTpl, map[string]any{"Title": "File email", "Ctx": v.Token, "M": m, "Row": row, "Q": q, "Found": found, "Firm": v.Staff(),
-		"L": s.screen(r, v.Token, pageFile), "GridClass": "even", "Kept": kept, "Keep": keptBox{Page: pageFile, Where: m.ID, Carry: kept}})
+	return renderFrame(w, r, fileTpl, map[string]any{"Title": "File email", "Ctx": v.Token, "M": m, "Row": row, "Q": q, "Found": found,
+		"L": s.screen(r, v.Token, pageFile), "GridClass": "even"})
 }
 
 func (s *Server) accountsPage(w http.ResponseWriter, r *http.Request, v Viewer) error {
@@ -333,8 +330,8 @@ func threads(fs []store.Filing) []Thread {
 }
 
 // matterFilings reads a matter's filings once the core confirms the viewer may read
-// the matter. Firm-only (attorney_only) filings are left out for anyone outside the
-// firm; attorneys, staff and admins see them all.
+// the matter. A filing made firm only (attorney_only), before that choice was removed,
+// is left out for anyone outside the firm; attorneys, staff and admins see them all.
 func (s *Server) matterFilings(ctx context.Context, v Viewer, matterID string, limit int) ([]store.Filing, error) {
 	if matterID == "" {
 		return nil, fail(http.StatusBadRequest, "validation_failed", "open this from a matter")

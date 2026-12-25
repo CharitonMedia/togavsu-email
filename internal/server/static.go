@@ -26,7 +26,7 @@ const appScript = `(function () {
     var id = e.target.getAttribute && e.target.getAttribute("data-oauth-reconnect");
     if (id) { start({ account_id: id }); }
   });
-  // New email and File email: a layout change (Customize, Done, opening a setup, a
+  // New email: a layout change (Customize, Done, opening a setup, a
   // panel's buttons) loads the page again from its address, which would drop what was
   // typed. Each field marked data-keep goes with the change as keep.<name>: added to a
   // layout form as it is sent, or, for the Customize and Done links, sent in a small

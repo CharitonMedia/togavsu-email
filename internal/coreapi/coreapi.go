@@ -460,8 +460,10 @@ type Version struct {
 
 // PublishFile uploads data and publishes it as a file on matterID (createFileUpload,
 // putFileChunk, completeFileUpload, publishFile), every step under key-derived
-// idempotency keys so a replay returns the same file.
-func (c *Client) PublishFile(ctx context.Context, a Auth, key, matterID, name, mediaType, sha string, data []byte, origin string, attorneyOnly bool) (File, error) {
+// idempotency keys so a replay returns the same file. The file is published without
+// attorney_only and without shared_with_client: everyone at the firm who may read the
+// matter sees it, and the client doesn't until a person turns Share with Client on.
+func (c *Client) PublishFile(ctx context.Context, a Auth, key, matterID, name, mediaType, sha string, data []byte, origin string) (File, error) {
 	var up Upload
 	if err := c.Call(ctx, http.MethodPost, "/api/v1/file-uploads", a, key+"-upload",
 		map[string]any{"file_name": name, "matter_id": matterID, "media_type": mediaType, "size_bytes": len(data), "sha256": sha}, &up); err != nil {
@@ -487,7 +489,7 @@ func (c *Client) PublishFile(ctx context.Context, a Auth, key, matterID, name, m
 	}
 	var f File
 	err := c.Call(ctx, http.MethodPost, "/api/v1/files", a, key+"-publish",
-		map[string]any{"upload_id": up.ID, "matter_id": matterID, "name": name, "attorney_only": attorneyOnly, "origin": origin}, &f)
+		map[string]any{"upload_id": up.ID, "matter_id": matterID, "name": name, "origin": origin}, &f)
 	return f, err
 }
 

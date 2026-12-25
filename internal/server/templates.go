@@ -48,9 +48,8 @@ var funcs = template.FuncMap{
 	"join":      strings.Join,
 	"m":         func(path string) string { return ModulePrefix + path },
 	"panelData": panelData,
-	// chosen and kepton read what a layout change kept (keep.go).
+	// chosen reads what a layout change kept (keep.go).
 	"chosen": func(m map[string]bool, id string) bool { return m[id] },
-	"kepton": func(m map[string]string, key string) bool { return m[key] == keptOn },
 }
 
 // layout wraps every frame page.
@@ -174,7 +173,7 @@ var unfiledTpl = parseScreen(`{{template "nav" .}}
 {{else}}<p class="muted">Nothing waits to be filed.</p>{{end}}{{end}}{{end}}`)
 
 var fileTpl = parseScreen(`{{template "nav" .}}
-<h1>File: {{if .M.Subject}}{{.M.Subject}}{{else}}(no subject){{end}}</h1>{{template "keepbox" .Keep}}
+<h1>File: {{if .M.Subject}}{{.M.Subject}}{{else}}(no subject){{end}}</h1>
 {{if .Row.FileWithoutAttachments}}<p class="warn">The message is gone from the mailbox. It can be filed without its attachments.</p>{{end}}
 {{template "grid" .}}
 {{define "panel"}}{{if eq .Panel "preview"}}<iframe class="preview" sandbox title="Preview" src="{{m "/preview/"}}{{.M.ID}}?context={{.Ctx}}"></iframe>
@@ -185,7 +184,6 @@ var fileTpl = parseScreen(`{{template "nav" .}}
 {{if .Found}}<table>{{range .Found}}<tr><td>{{.Number}}</td><td>{{.Name}}</td><td>{{.Status}}</td><td>{{template "fileform" (pair $ .ID)}}</td></tr>{{end}}</table>{{end}}{{end}}{{end}}
 {{define "fileform"}}<form class="inline" method="post" action="{{m "/api/queue/"}}{{.P.M.ID}}/file"><input type="hidden" name="context" value="{{.P.Ctx}}"><input type="hidden" name="csrf" value="{{.P.CSRF}}">
 <input type="hidden" name="matter_id" value="{{.ID}}">{{if .P.Row.FileWithoutAttachments}}<input type="hidden" name="without_attachments" value="true">{{end}}
-{{if .P.Firm}}<label><input type="checkbox" name="attorney_only" value="true" data-keep="attorney_only:{{.ID}}"{{if kepton .P.Kept (print "attorney_only:" .ID)}} checked{{end}}> Firm only (clients can't see it)</label>{{end}}
 <button class="primary">{{if .P.Row.FileWithoutAttachments}}File without attachments{{else}}File{{end}}</button></form>{{end}}`)
 
 var accountsTpl = parseScreen(`{{template "nav" .}}

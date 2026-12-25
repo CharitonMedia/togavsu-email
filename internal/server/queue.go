@@ -154,9 +154,10 @@ func (s *Server) badge(w http.ResponseWriter, r *http.Request, v Viewer) error {
 	return nil
 }
 
+// fileBody is the body of a queue action. A caller written before the firm-only choice
+// was removed may still send attorney_only; it isn't read, so it changes nothing.
 type fileBody struct {
 	MatterID           string `json:"matter_id"`
-	AttorneyOnly       bool   `json:"attorney_only"`
 	WithoutAttachments bool   `json:"without_attachments"`
 	Reason             string `json:"reason"`
 	Confirm            int    `json:"confirm_count"`
@@ -166,12 +167,9 @@ type fileBody struct {
 
 // FileAs files a message to a matter as the viewer: the core checks the viewer may
 // write to the matter, and the files and note are the viewer's.
-func (s *Server) FileAs(ctx context.Context, v Viewer, m store.Message, matterID, how string, attorneyOnly, withoutAttachments bool, raw []byte) (store.Filing, error) {
+func (s *Server) FileAs(ctx context.Context, v Viewer, m store.Message, matterID, how string, withoutAttachments bool, raw []byte) (store.Filing, error) {
 	if matterID == "" {
 		return store.Filing{}, fail(http.StatusBadRequest, "validation_failed", "choose a matter")
-	}
-	if attorneyOnly && !v.Staff() {
-		return store.Filing{}, fail(http.StatusForbidden, "forbidden", "only an attorney, staff member or admin files firm-only mail")
 	}
 	if _, err := s.Core.GetMatter(ctx, v.Auth(), matterID); err != nil {
 		return store.Filing{}, err
@@ -181,7 +179,7 @@ func (s *Server) FileAs(ctx context.Context, v Viewer, m store.Message, matterID
 		return store.Filing{}, err
 	}
 	f, err := s.Filer.File(ctx, filing.Request{Message: m, Account: a, MatterID: matterID, How: how, Auth: v.Auth(), FiledBy: v.UserID,
-		AttorneyOnly: attorneyOnly, WithoutAttachments: withoutAttachments, Raw: raw, SkipAfterFile: a.Status == "paused"})
+		WithoutAttachments: withoutAttachments, Raw: raw, SkipAfterFile: a.Status == "paused"})
 	switch {
 	case errors.Is(err, filing.ErrNotInMailbox):
 		return f, fail(http.StatusConflict, filing.NotInMailbox, "the message is gone from the mailbox; file it without attachments")
@@ -204,7 +202,7 @@ func (s *Server) queueAction(w http.ResponseWriter, r *http.Request, v Viewer) e
 	back := "/unfiled"
 	switch r.PathValue("action") {
 	case "file":
-		f, err := s.FileAs(ctx, v, m, b.MatterID, "queue", b.AttorneyOnly, b.WithoutAttachments, nil)
+		f, err := s.FileAs(ctx, v, m, b.MatterID, "queue", b.WithoutAttachments, nil)
 		if err != nil {
 			return err
 		}

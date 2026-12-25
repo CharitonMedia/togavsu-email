@@ -104,7 +104,7 @@
    "post": {
     "operationId": "fileEmail",
     "summary": "File an email to a matter as the viewer",
-    "description": "The core checks the viewer may write to the matter. A 409 with code message_not_in_mailbox means the message is gone from the mailbox; send without_attachments true to file it without its attachments.",
+    "description": "The core checks the viewer may write to the matter. Filed mail is not shared with the client: the HTML copy, the original message and each attachment stay unshared until someone turns on Share with Client for that file. A 409 with code message_not_in_mailbox means the message is gone from the mailbox; send without_attachments true to file it without its attachments.",
     "parameters": [
      {
       "name": "id",
@@ -126,10 +126,6 @@
          "matter_id": {
           "type": "string",
           "description": "Core matter id"
-         },
-         "attorney_only": {
-          "type": "boolean",
-          "description": "Files the mail firm only: attorneys, staff and admins see it and may set it; clients cannot see it"
          },
          "without_attachments": {
           "type": "boolean",
@@ -1734,9 +1730,6 @@
          "raw_base64": {
           "type": "string",
           "description": "The whole message, base64"
-         },
-         "attorney_only": {
-          "type": "boolean"
          }
         },
         "required": [
@@ -2821,7 +2814,8 @@
       "description": "queue, rule, addin, plus or sent"
      },
      "attorney_only": {
-      "type": "boolean"
+      "type": "boolean",
+      "description": "True only on mail filed firm only before that choice was removed; attorneys, staff and admins alone read such a filing. A new filing never sets it"
      },
      "filed_at": {
       "type": "integer",

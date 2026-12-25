@@ -142,34 +142,24 @@ func fakecoreRandom(t *testing.T) string {
 	return "ctx-" + randomHex(16)
 }
 
-// File email: an attorney who ticks Attorney only for a matter and then changes the
-// layout finds it still ticked for that message and matter, and only that matter.
-func TestFileAttorneyOnlyKeptAcrossLayoutChange(t *testing.T) {
+// File email has no Firm only tick, for anyone, and nothing on it is kept across a layout
+// change.
+func TestFileScreenHasNoFirmOnlyTick(t *testing.T) {
 	e := newEnv(t)
 	e.connect(e.admin, "filing", filingAddr)
 	e.box(filingAddr).Deliver("INBOX", msg("stranger@else.example.test", filingAddr, "Hello there", "x").Raw())
 	e.sync()
 	r := e.queued(t, "")
-	other := e.core.AddMatter("2026-0043", "Rivera trust", "open", "")
-	tok := e.core.ContextFor(e.attorney, "")
-	path := "/file/" + r.ID + "?q=Rivera"
-	body := e.open(path, tok)
-	page, where := keepBox(t, body)
-	if page != "file" || where != r.ID {
-		t.Fatalf("keep box %q %v", page, where == r.ID)
-	}
-	box := func(m *fakecore.Matter) string { return `data-keep="attorney_only:` + m.ID + `"` }
-	if !strings.Contains(body, box(e.m42)) || !strings.Contains(body, box(other)) || strings.Contains(body, box(e.m42)+" checked") {
-		t.Fatal("the file dialog does not draw both matters unticked")
-	}
-	f := url.Values{"context": {tok}, "page": {"file"}, "panel": {"find"}, "op": {"main"}, "edit": {"1"},
-		"back": {"/m/email" + path + "&context=" + url.QueryEscape(tok)}, "keep_page": {page}, "keep_where": {where},
-		"keep.attorney_only:" + e.m42.ID: {"1"}, "keep.attorney_only:" + other.ID: {""}}
-	if w := e.formPost("/layout/panel", f); w.Code != http.StatusSeeOther {
-		t.Fatalf("layout form: %d", w.Code)
-	}
-	body = e.open(path, tok)
-	if !strings.Contains(body, box(e.m42)+" checked") || strings.Contains(body, box(other)+" checked") {
-		t.Fatalf("after the layout change: ticked for the matter %v, for the other %v", strings.Contains(body, box(e.m42)+" checked"), strings.Contains(body, box(other)+" checked"))
+	e.core.AddMatter("2026-0043", "Rivera trust", "open", "")
+	for _, u := range []*fakecore.User{e.admin, e.attorney, e.staff} {
+		body := e.open("/file/"+r.ID+"?q=Rivera", e.core.ContextFor(u, ""))
+		if !strings.Contains(body, `name="matter_id"`) {
+			t.Fatalf("the file dialog offers no matter: %s", body)
+		}
+		for _, gone := range []string{"attorney_only", "Firm only", "Attorney only", `id="layout-keep"`} {
+			if strings.Contains(body, gone) {
+				t.Fatalf("the file dialog still has %q", gone)
+			}
+		}
 	}
 }
