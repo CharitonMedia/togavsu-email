@@ -388,7 +388,7 @@ The core-change tests for CC-1 to CC-9 belong to the module-core lane (docs/modu
 ```
 modules/email/
   README.md                  what the module does; build, sign, install (like matter-clock's)
-  Dockerfile                 golang:1.22 build stage, distroless static nonroot, ENTRYPOINT ["/email", "serve"]
+  Dockerfile                 Ubuntu 26.04 build stage with the Go tarball, scratch final stage as 65532, ENTRYPOINT ["/email", "serve"]
   cmd/email/main.go          serve | package -key signing.key -out email.signed.json
   email.go                   Config, New, Handler, Build, Archive, SignFile (as clock.go)
   server/                    HTTP: tabs, widgets, panels, compose, queue, search, badge, events,
