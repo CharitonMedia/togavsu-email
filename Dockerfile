@@ -32,12 +32,13 @@ RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 go build -o /out/email ./cmd/email
 # The module writes a working copy of each message it files to the temp directory.
-RUN mkdir -m 1777 /out/tmp
+# Copying the directory above it keeps /tmp's mode, which copying /tmp itself would not.
+RUN mkdir -p /out/root/tmp && chmod 1777 /out/root/tmp
 
 FROM scratch
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build /usr/share/zoneinfo /usr/share/zoneinfo
-COPY --from=build /out/tmp /tmp
+COPY --from=build /out/root/ /
 COPY --from=build /out/email /email
 USER 65532:65532
 EXPOSE 8080
