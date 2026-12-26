@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "Togavsu Email module",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "API of the email Togavsu module, served by the core under /m/email/api/. Every call carries the viewer's X-Togavsu-Context-Token (or the context query parameter), and the module acts only as that viewer can. Times are Unix milliseconds."
  },
  "servers": [
