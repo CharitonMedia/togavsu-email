@@ -215,14 +215,23 @@ func (s *Server) fileDialog(w http.ResponseWriter, r *http.Request, v Viewer) er
 	if err != nil {
 		return err
 	}
-	q := r.URL.Query().Get("q")
-	var found []coreapi.Matter
-	if q != "" {
-		if found, err = s.Core.ListMatters(ctx, v.Auth(), q, matterPickRows); err != nil {
-			return err
-		}
+	// The suggested matters name their clients too, the way the search results do, so
+	// the dialog tells similar matters apart before it files.
+	for i := range row.Suggestions {
+		row.Suggestions[i].Client = s.matterClient(ctx, v, row.Suggestions[i].MatterID)
 	}
-	return renderFrame(w, r, fileTpl, map[string]any{"Title": "File email", "Ctx": v.Token, "M": m, "Row": row, "Q": q, "Found": found,
+	// Find a matter: the core's scoped lookup (E06) — the matters the viewer may see
+	// whose number, name or client's name holds the search, an exact number or id
+	// first, and, with no search yet, the pickers' starting list.
+	q := r.URL.Query().Get("q")
+	found, more, err := s.Core.LookupMatters(ctx, v.Auth(), q)
+	if err != nil {
+		return err
+	}
+	if len(found) > matterPickRows {
+		found, more = found[:matterPickRows], true
+	}
+	return renderFrame(w, r, fileTpl, map[string]any{"Title": "File email", "Ctx": v.Token, "M": m, "Row": row, "Q": q, "Found": found, "FoundMore": more,
 		"L": s.screen(r, v.Token, pageFile), "GridClass": "even"})
 }
 
@@ -428,6 +437,31 @@ func (s *Server) primaryClientAddress(ctx context.Context, v Viewer, matterID st
 	return ""
 }
 
+// matterClient names a matter's client the way the core's matter lookup does: the
+// primary client party's contact, or, when none is primary, the client added first.
+// It is best effort — a matter with no client, or a core that can't answer, names
+// none — for the screens that show a matter's client beside it before filing.
+func (s *Server) matterClient(ctx context.Context, v Viewer, matterID string) string {
+	ps, err := s.Core.Parties(ctx, v.Auth(), matterID)
+	if err != nil {
+		return ""
+	}
+	sort.SliceStable(ps, func(i, j int) bool { return ps[i].Primary && !ps[j].Primary })
+	for _, p := range ps {
+		if p.Role != "client" {
+			continue
+		}
+		ct, err := s.Core.GetContact(ctx, v.Auth(), p.ContactID)
+		if err != nil {
+			continue
+		}
+		if name := strings.TrimSpace(ct.FullName); name != "" {
+			return name
+		}
+	}
+	return ""
+}
+
 func quote(m store.Message) string {
 	var b strings.Builder
 	b.WriteString("\n\nOn " + msTime(m.ReceivedAt).Format("Jan 2, 2006") + ", " + m.FromHeader + " wrote:\n")
@@ -452,7 +486,11 @@ type ComposeDraft struct {
 	Files          []coreapi.File  `json:"files"`
 	Accounts       []store.Account `json:"accounts"`
 	IdempotencyKey string          `json:"idempotency_key"`
-	heading        string
+	// MatterGone says the matter the address named (matter_id, or the message being
+	// answered's) is not available to the viewer: deleted, or out of scope. The screen
+	// then warns and offers the matter search again (E06) instead of failing.
+	MatterGone bool `json:"matter_gone,omitempty"`
+	heading    string
 }
 
 // composeDraft builds the compose screen's draft from its query: matter_id, reply_to,
@@ -462,8 +500,9 @@ func (s *Server) composeDraft(ctx context.Context, v Viewer, q url.Values) (Comp
 		return ComposeDraft{}, errNotFound
 	}
 	d := ComposeDraft{Kind: "quick", heading: "New email", IdempotencyKey: "c-" + randomKey(), Files: []coreapi.File{}, Accounts: []store.Account{}}
+	pickMatter := q.Get("pick_matter") != ""
 	matterID := q.Get("matter_id")
-	if matterID == "" {
+	if matterID == "" && !pickMatter {
 		matterID = v.Matter
 	}
 	if id := q.Get("reply_to"); id != "" {
@@ -500,21 +539,29 @@ func (s *Server) composeDraft(ctx context.Context, v Viewer, q url.Values) (Comp
 			d.heading = "Forward"
 		}
 		d.Subject, d.Body = subj, quote(m)
-		if f, err := s.Store.Filing(ctx, m.ID); err == nil && matterID == "" {
+		if f, err := s.Store.Filing(ctx, m.ID); err == nil && matterID == "" && !pickMatter {
 			matterID = f.MatterID
 		}
 	}
 	if matterID != "" {
 		mt, err := s.Core.GetMatter(ctx, v.Auth(), matterID)
 		if err != nil {
-			return ComposeDraft{}, err
-		}
-		d.Matter = &mt
-		if files, err := s.Core.ListFiles(ctx, v.Auth(), matterID); err == nil && files != nil {
-			d.Files = files
-		}
-		if d.ReplyTo == "" {
-			d.To = s.primaryClientAddress(ctx, v, matterID)
+			// The matter the address named is gone or out of the viewer's scope (E06):
+			// the screen says so and offers the matter search again, rather than the
+			// whole compose failing. Any other core problem still fails the screen.
+			if coreapi.IsNotFound(err) || coreapi.StatusOf(err) == http.StatusForbidden {
+				d.MatterGone = true
+			} else {
+				return ComposeDraft{}, err
+			}
+		} else {
+			d.Matter = &mt
+			if files, err := s.Core.ListFiles(ctx, v.Auth(), matterID); err == nil && files != nil {
+				d.Files = files
+			}
+			if d.ReplyTo == "" {
+				d.To = s.primaryClientAddress(ctx, v, matterID)
+			}
 		}
 	}
 	if own, err := s.Store.PersonalAccounts(ctx, v.UserID); err == nil {
@@ -540,10 +587,12 @@ func (s *Server) composePage(w http.ResponseWriter, r *http.Request, v Viewer) e
 		skip = append(skip, "attach")
 	}
 	sc := s.screen(r, v.Token, pageCompose, skip...)
-	// What the person typed before a layout change comes back (keep.go).
+	// What the person typed before a layout change comes back (keep.go). The matter is
+	// no part of the key: E06 lets the person choose a matter while the draft is open.
 	where := keepWhere(d)
 	kept := s.kept.take(s.now(), v.UserID, pageCompose, where)
-	var bcc, accountID, matterText string
+	var bcc, accountID string
+	matterQuery := r.URL.Query().Get("matter_q")
 	for field, val := range kept {
 		switch field {
 		case "to":
@@ -558,8 +607,12 @@ func (s *Server) composePage(w http.ResponseWriter, r *http.Request, v Viewer) e
 			d.Body = val
 		case "account_id":
 			accountID = val
-		case "matter_id":
-			matterText = val
+		// The matter search's own text comes back with the draft (E06), when the
+		// address didn't carry it.
+		case "matter_q":
+			if matterQuery == "" {
+				matterQuery = val
+			}
 		}
 	}
 	chosen := map[string]bool{}
@@ -574,13 +627,31 @@ func (s *Server) composePage(w http.ResponseWriter, r *http.Request, v Viewer) e
 			}
 		}
 	}
+	// The matter search (E06): with no matter chosen, the screen lists the matters the
+	// search finds — number, name, client and status — or, with no search yet, the
+	// first matters in the pickers' order. Choosing one reloads the screen with it set,
+	// and the draft and the attachments come back with it (keep.go): choosing never
+	// drops what was typed.
+	var hits []coreapi.MatterHit
+	var more bool
+	if d.Matter == nil {
+		hits, more, err = s.Core.LookupMatters(r.Context(), v.Auth(), matterQuery)
+		if err != nil {
+			return err
+		}
+		if len(hits) > matterPickRows {
+			hits, more = hits[:matterPickRows], true
+		}
+	}
 	data := map[string]any{"Title": "New email", "Heading": d.heading, "Ctx": v.Token, "Kind": d.Kind, "Key": d.IdempotencyKey,
 		"ReplyTo": d.ReplyTo, "To": d.To, "Cc": d.Cc, "Bcc": bcc, "Subject": d.Subject, "Body": d.Body, "Files": d.Files, "Accounts": d.Accounts,
-		"AccountID": accountID, "MatterText": matterText, "Chosen": chosen, "HiddenFiles": hiddenFiles,
+		"AccountID": accountID, "MatterQuery": matterQuery, "MatterHits": hits, "MatterMore": more,
+		"MatterGone": d.MatterGone, "Chosen": chosen, "HiddenFiles": hiddenFiles,
 		"Keep": keptBox{Page: pageCompose, Where: where, Carry: kept},
 		"L":    sc, "SendBlocked": sendBlocked(sc)}
 	if d.Matter != nil {
 		data["Matter"] = d.Matter
+		data["MatterClient"] = s.matterClient(r.Context(), v, d.Matter.ID)
 	}
 	if r.URL.Query().Get("sent") != "" {
 		data["Error"] = "Sent."

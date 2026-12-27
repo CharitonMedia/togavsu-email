@@ -29,8 +29,9 @@ const appScript = `(function () {
   // New email: a layout change (Customize, Done, opening a setup, a
   // panel's buttons) loads the page again from its address, which would drop what was
   // typed. Each field marked data-keep goes with the change as keep.<name>: added to a
-  // layout form as it is sent, or, for the Customize and Done links, sent in a small
-  // form to /layout/keep that then opens the link. A kept field whose panel is hidden
+  // layout form as it is sent, or, for the Customize and Done links and the matter
+  // search's forms (E06), sent in a small form to /layout/keep that then opens the
+  // link or the search's address. A kept field whose panel is hidden
   // comes back as a carrier (data-carry) and goes on with the next change.
   var box = document.getElementById("layout-keep");
   if (box) { keepAcross(box); }
@@ -58,25 +59,45 @@ const appScript = `(function () {
       put(form, "keep_where", box.getAttribute("data-where") || "");
       for (var name in vals) { if (Object.prototype.hasOwnProperty.call(vals, name)) { put(form, "keep." + name, vals[name]); } }
     }
+    // keepGo sends the typed fields in a small form to /layout/keep, which then opens
+    // the module screen at next. It reports whether it went: a link or form with no
+    // context to check with falls through to the browser.
+    function keepGo(next) {
+      if (!next) { return false; }
+      var held = document.querySelector('input[name="context"]');
+      var ctx = new URLSearchParams(next.split("?")[1] || "").get("context") || (held ? held.value : "");
+      if (!ctx) { return false; }
+      var csrf = document.querySelector('input[name="csrf"]');
+      var f = document.createElement("form");
+      f.method = "post"; f.action = box.getAttribute("data-action");
+      put(f, "context", ctx); put(f, "csrf", csrf ? csrf.value : ""); put(f, "next", next);
+      add(f);
+      document.body.appendChild(f);
+      f.submit();
+      return true;
+    }
     document.addEventListener("submit", function (e) {
       var f = e.target;
       if ((f.getAttribute("action") || "").indexOf("/layout/") >= 0) { add(f); }
     });
+    // Customize and Done are links, and so is the Change link beside a chosen matter
+    // (E06): the fields go with the change first, then the link opens.
     document.addEventListener("click", function (e) {
-      var a = e.target && e.target.closest ? e.target.closest("#edit-layout, #edit-done") : null;
+      var a = e.target && e.target.closest ? e.target.closest("#edit-layout, #edit-done, [data-keep-link]") : null;
       if (!a) { return; }
-      var href = a.getAttribute("href") || "";
-      var held = document.querySelector('input[name="context"]');
-      var ctx = new URLSearchParams(href.split("?")[1] || "").get("context") || (held ? held.value : "");
-      var csrf = document.querySelector('input[name="csrf"]');
-      if (!ctx) { return; }
+      if (keepGo(a.getAttribute("href") || "")) { e.preventDefault(); }
+    });
+    // The compose screen's matter search (E06) reloads the screen with the search and
+    // the marked matter, which would drop what was typed: the form's fields go with
+    // the reload in a small form to /layout/keep that then opens the search's address.
+    document.addEventListener("submit", function (e) {
+      var f = e.target;
+      if (!f.hasAttribute || !f.hasAttribute("data-keep-form")) { return; }
       e.preventDefault();
-      var f = document.createElement("form");
-      f.method = "post"; f.action = box.getAttribute("data-action");
-      put(f, "context", ctx); put(f, "csrf", csrf ? csrf.value : ""); put(f, "next", href);
-      add(f);
-      document.body.appendChild(f);
-      f.submit();
+      var qs = new URLSearchParams();
+      new FormData(f).forEach(function (v, k) { qs.append(k, v); });
+      var next = (f.getAttribute("action") || "") + "?" + qs.toString();
+      if (!keepGo(next)) { window.location.assign(next); }
     });
   }
   function start(body) {

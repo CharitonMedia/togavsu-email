@@ -40,7 +40,7 @@
       t = setTimeout(function () {
         api("GET", "matters?q=" + encodeURIComponent(input.value)).then(function (res) {
           list.innerHTML = "";
-          (res.data || []).forEach(function (m) { li(list, m.number + " " + m.name + " (" + m.status + ")", function () { pick(m); }); });
+          (res.data || []).forEach(function (m) { li(list, m.number + " " + m.name + (m.client ? " — " + m.client : "") + " (" + m.status + ")", function () { pick(m); }); });
         }).catch(function () {});
       }, 250);
     });

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -47,6 +48,7 @@ var funcs = template.FuncMap{
 	},
 	"join":      strings.Join,
 	"m":         func(path string) string { return ModulePrefix + path },
+	"urlquery":  url.QueryEscape,
 	"panelData": panelData,
 	// chosen reads what a layout change kept (keep.go).
 	"chosen": func(m map[string]bool, id string) bool { return m[id] },
@@ -177,11 +179,15 @@ var fileTpl = parseScreen(`{{template "nav" .}}
 {{if .Row.FileWithoutAttachments}}<p class="warn">The message is gone from the mailbox. It can be filed without its attachments.</p>{{end}}
 {{template "grid" .}}
 {{define "panel"}}{{if eq .Panel "preview"}}<iframe class="preview" sandbox title="Preview" src="{{m "/preview/"}}{{.M.ID}}?context={{.Ctx}}"></iframe>
-{{else if eq .Panel "suggested"}}{{if .Row.Suggestions}}<table>{{range .Row.Suggestions}}<tr><td>{{.Number}}</td><td>{{.Name}}</td><td>{{.Status}}</td><td>{{template "fileform" (pair $ .MatterID)}}</td></tr>{{end}}</table>
+{{else if eq .Panel "suggested"}}{{if .Row.Suggestions}}<table><thead><tr><th>Number</th><th>Matter</th><th>Client</th><th>Status</th><th></th></tr></thead><tbody>
+{{range .Row.Suggestions}}<tr><td>{{.Number}}</td><td>{{.Name}}</td><td>{{.Client}}</td><td>{{.Status}}</td><td>{{template "fileform" (pair $ .MatterID)}}</td></tr>{{end}}</tbody></table>
 {{else}}<p class="muted">No suggestion.</p>{{end}}
 {{else if eq .Panel "find"}}<form method="get" action="{{m "/file/"}}{{.M.ID}}"><input type="hidden" name="context" value="{{.Ctx}}">
-<input type="text" name="q" value="{{.Q}}" placeholder="Matter name, number or client" aria-label="Find a matter"><button>Search</button></form>
-{{if .Found}}<table>{{range .Found}}<tr><td>{{.Number}}</td><td>{{.Name}}</td><td>{{.Status}}</td><td>{{template "fileform" (pair $ .ID)}}</td></tr>{{end}}</table>{{end}}{{end}}{{end}}
+<input type="text" name="q" value="{{.Q}}" placeholder="Matter number, name or client" aria-label="Find a matter"><button>Search</button></form>
+{{if .Found}}<table><thead><tr><th>Number</th><th>Matter</th><th>Client</th><th>Status</th><th></th></tr></thead><tbody>
+{{range .Found}}<tr><td>{{.Number}}</td><td>{{.Name}}</td><td>{{.Client}}</td><td>{{.Status}}</td><td>{{template "fileform" (pair $ .MatterID)}}</td></tr>{{end}}</tbody></table>
+{{if .FoundMore}}<p class="muted">The first {{len .Found}} matches are shown. Search for a number or a name to narrow it down.</p>{{end}}
+{{else if .Q}}<p class="muted">No matter matches {{.Q}}.</p>{{else}}<p class="muted">There are no matters to file to.</p>{{end}}{{end}}{{end}}
 {{define "fileform"}}<form class="inline" method="post" action="{{m "/api/queue/"}}{{.P.M.ID}}/file"><input type="hidden" name="context" value="{{.P.Ctx}}"><input type="hidden" name="csrf" value="{{.P.CSRF}}">
 <input type="hidden" name="matter_id" value="{{.ID}}">{{if .P.Row.FileWithoutAttachments}}<input type="hidden" name="without_attachments" value="true">{{end}}
 <button class="primary">{{if .P.Row.FileWithoutAttachments}}File without attachments{{else}}File{{end}}</button></form>{{end}}`)
@@ -247,7 +253,17 @@ var composeTpl = parseScreen(`{{template "nav" .}}
 <div class="field"><label>Cc</label><input type="text" name="cc" value="{{.Cc}}" size="60" form="compose-form" data-keep="cc"></div>
 <div class="field"><label>Bcc</label><input type="text" name="bcc" value="{{.Bcc}}" size="60" form="compose-form" data-keep="bcc"></div>
 {{else if eq .Panel "subject"}}<div class="field"><label>Subject</label><input type="text" name="subject" value="{{.Subject}}" size="60" form="compose-form" data-keep="subject"></div>
-<div class="field"><label>Matter</label>{{if .Matter}}{{.Matter.Number}} {{.Matter.Name}}{{else}}<input type="text" name="matter_id" value="{{.MatterText}}" placeholder="Matter id (optional)" form="compose-form" data-keep="matter_id">{{end}}</div>
+<div class="field"><label>Matter</label><span class="muted">optional — choose one to file to</span>
+{{if .Matter}}<div>{{.Matter.Number}} {{.Matter.Name}}{{if .MatterClient}} — {{.MatterClient}}{{end}} <a href="{{m "/compose"}}?context={{.Ctx}}&kind={{.Kind}}&reply_to={{.ReplyTo}}&matter_q={{urlquery .MatterQuery}}&pick_matter=1" data-keep-link>Change</a></div>
+{{else}}<form method="get" action="{{m "/compose"}}" data-keep-form><input type="hidden" name="context" value="{{.Ctx}}"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="reply_to" value="{{.ReplyTo}}"><input type="hidden" name="pick_matter" value="1">
+{{if .MatterGone}}<p class="warn">The matter named in the address is no longer available; the email is not filed anywhere.</p>{{end}}
+<input type="text" name="matter_q" value="{{.MatterQuery}}" placeholder="Matter number, name or client" aria-label="Search matters" data-keep="matter_q"> <button>Search</button></form>
+{{if .MatterHits}}<form method="get" action="{{m "/compose"}}" data-keep-form><input type="hidden" name="context" value="{{.Ctx}}"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="reply_to" value="{{.ReplyTo}}"><input type="hidden" name="matter_q" value="{{.MatterQuery}}"><input type="hidden" name="pick_matter" value="1">
+{{range .MatterHits}}<label><input type="radio" name="matter_id" value="{{.MatterID}}"> {{if .Number}}{{.Number}} · {{end}}{{.Name}}{{if .Client}} — {{.Client}}{{else}}{{if .Status}} ({{.Status}}){{end}}{{end}}</label><br>{{end}}
+<button>Choose</button></form>
+{{if .MatterMore}}<p class="muted">The first {{len .MatterHits}} matches are shown. Search for a number or a name to narrow it down.</p>{{end}}
+{{else if .MatterQuery}}<p class="muted">No matter matches {{.MatterQuery}}.</p>{{else}}<p class="muted">There are no matters to file to.</p>{{end}}
+{{end}}</div>
 {{else if eq .Panel "attach"}}<div class="field">{{range .Files}}<label><input type="checkbox" name="file_ids[]" value="{{.ID}}" form="compose-form" data-keep="file:{{.ID}}"{{if chosen $.Chosen .ID}} checked{{end}}> {{.Name}}</label> {{end}}</div>
 {{else if eq .Panel "message"}}<textarea name="body" required aria-label="Message" form="compose-form" data-keep="body">{{.Body}}</textarea>{{end}}{{end}}`)
 
