@@ -217,7 +217,7 @@ var accountsTpl = parseScreen(`{{template "nav" .}}
 <div class="field"><label>Login</label><input type="text" name="login" required></div>
 <div class="field"><label>Password</label><input type="password" name="password" required autocomplete="new-password"></div>
 <button class="primary">Connect</button></form>{{end}}
-{{else if eq .Panel "notices"}}<form method="post" action="{{m "/api/prefs"}}"><input type="hidden" name="context" value="{{.Ctx}}"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+{{else if eq .Panel "notices"}}{{if .NoticeWarning}}<p class="warn" id="notice-warning">{{.NoticeWarning}}</p>{{end}}<form method="post" action="{{m "/api/prefs"}}"><input type="hidden" name="context" value="{{.Ctx}}"><input type="hidden" name="csrf" value="{{$.CSRF}}">
 <input type="hidden" name="notify_unfiled" value="false"><label><input type="checkbox" name="notify_unfiled" value="true" {{if .Prefs.NotifyUnfiled}}checked{{end}}> Tell me about every new unfiled email</label>
 <div class="field"><label>Signature</label><textarea name="signature_text" style="min-height:60px">{{.Prefs.SignatureText}}</textarea></div><button>Save</button></form>
 {{else if eq .Panel "outlook"}}{{if .Admin}}<p><a href="{{m "/outlook-addin/manifest.xml"}}?context={{.Ctx}}" download="manifest.xml">Download manifest.xml</a> and deploy it to the firm's Microsoft 365 tenant, or sideload it in Outlook.</p>{{end}}{{end}}{{end}}
