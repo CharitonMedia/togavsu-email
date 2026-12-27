@@ -182,12 +182,9 @@ type keptBox struct {
 	Carry       map[string]string
 }
 
-// keepWhere names the email a New email draft belongs to: its kind, the message it
-// answers, and its matter.
+// keepWhere names the email a New email draft belongs to: its kind and the message it
+// answers. The matter is not part of the name: E06 lets the person choose a matter
+// while the draft is open, and the draft stays the draft across that change.
 func keepWhere(d ComposeDraft) string {
-	matter := ""
-	if d.Matter != nil {
-		matter = d.Matter.ID
-	}
-	return d.Kind + " " + d.ReplyTo + " " + matter
+	return d.Kind + " " + d.ReplyTo
 }

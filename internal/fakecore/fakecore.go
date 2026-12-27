@@ -467,6 +467,7 @@ func (c *Core) handler() http.Handler {
 	m.HandleFunc("POST /api/v1/mail/matches", c.op([]string{"matters:read", "contacts:read"}, "viewer service", c.matchMail))
 	m.HandleFunc("POST /api/v1/mail/filing-grants", c.op([]string{"notes:write", "files:write"}, "service", c.filingGrant))
 	m.HandleFunc("GET /api/v1/matters", c.op([]string{"matters:read"}, "viewer", c.listMatters))
+	m.HandleFunc("GET /api/v1/matters/lookup", c.op([]string{"matters:read"}, "viewer", c.lookupMatters))
 	m.HandleFunc("GET /api/v1/matters/{id}", c.op([]string{"matters:read"}, "viewer", c.getMatter))
 	m.HandleFunc("GET /api/v1/matter-parties", c.op([]string{"matters:read"}, "viewer", c.listParties))
 	m.HandleFunc("GET /api/v1/contacts", c.op([]string{"contacts:read"}, "viewer", c.listContacts))
@@ -777,6 +778,72 @@ func (c *Core) listMatters(w http.ResponseWriter, r *http.Request, a actor) {
 		out = []map[string]any{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": out, "page": map[string]any{"limit": pageLimit, "next_cursor": nil}})
+}
+
+// clientName is a matter's client the way the matter lookup names it: the primary
+// client, or, when none is primary, the client added first. Empty when it has none.
+func (c *Core) clientName(matterID string) string {
+	first := ""
+	for _, p := range c.Parties {
+		if p.MatterID != matterID || p.Role != "client" {
+			continue
+		}
+		ct := c.Contacts[p.ContactID]
+		if ct == nil {
+			continue
+		}
+		name := strings.TrimSpace(ct.Given + " " + ct.Family)
+		if p.Primary {
+			return name
+		}
+		if first == "" {
+			first = name
+		}
+	}
+	return first
+}
+
+// lookupMatters is GET /api/v1/matters/lookup, the matter pickers' scoped search: the
+// matters a can read whose number, name or client's name holds q, case aside, and a
+// matter whose number or id is the whole of q comes first. Empty q gives the pickers'
+// starting list. (internal/practice, LookupMatters.)
+func (c *Core) lookupMatters(w http.ResponseWriter, r *http.Request, a actor) {
+	raw := strings.TrimSpace(r.URL.Query().Get("q"))
+	q := strings.ToLower(raw)
+	var exact, rest []map[string]any
+	ids := make([]string, 0, len(c.Matters))
+	for id := range c.Matters {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		m := c.Matters[id]
+		if !c.canRead(a, m) {
+			continue
+		}
+		client := c.clientName(m.ID)
+		if raw != "" && (strings.EqualFold(m.Number, raw) || strings.EqualFold(m.ID, raw)) {
+			exact = append(exact, c.matterHit(m, client))
+			continue
+		}
+		if q != "" && !strings.Contains(strings.ToLower(m.Number+" "+m.Name), q) && !strings.Contains(strings.ToLower(client), q) {
+			continue
+		}
+		rest = append(rest, c.matterHit(m, client))
+	}
+	out := append(exact, rest...)
+	if out == nil {
+		out = []map[string]any{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": out, "more": false})
+}
+
+func (c *Core) matterHit(m *Matter, client string) map[string]any {
+	label := m.Name
+	if m.Number != "" {
+		label = m.Number + " · " + m.Name
+	}
+	return map[string]any{"matter_id": m.ID, "number": m.Number, "name": m.Name, "client": client, "status": m.Status, "label": label}
 }
 
 func (c *Core) getMatter(w http.ResponseWriter, r *http.Request, a actor) {

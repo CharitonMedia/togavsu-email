@@ -235,11 +235,26 @@ function el(tag, attrs) {
     setAttribute(n, v) { this.attrs[n] = v; },
     appendChild(c) { this.children.push(c); return c; },
     submit() { this.submitted++; },
-    closest(sel) { return this.id && sel.split(",").some((s) => s.trim() === "#" + this.id) ? this : null; } }, attrs, { attrs: Object.assign({}, attrs) });
+    closest(sel) {
+      if (this.id && sel.split(",").some((s) => s.trim() === "#" + this.id)) { return this; }
+      if (sel.indexOf("[data-keep-link]") >= 0 && this.hasAttribute("data-keep-link")) { return this; }
+      return null;
+    } }, attrs, { attrs: Object.assign({}, attrs) });
   return e;
 }
 const listeners = {};
 let modals = 0;
+// FormData stands in for the browser's: the form's named controls, ticks and marked
+// radios only, in the order they sit.
+function FormData(form) {
+  this.forEach = function (cb) {
+    (form.children || []).forEach(function (c) {
+      if (!c.name) { return; }
+      if ((c.type === "radio" || c.type === "checkbox") && !c.checked) { return; }
+      cb(c.value, c.name);
+    });
+  };
+}
 const win = { location: { search: "" }, confirm: () => { modals++; return false; }, alert() { modals++; }, open() {} };
 Object.defineProperty(win, "sessionStorage", { get() { throw new Error("SecurityError: sandboxed"); } });
 Object.defineProperty(win, "localStorage", { get() { throw new Error("SecurityError: sandboxed"); } });
@@ -262,7 +277,7 @@ const doc = { body,
   querySelector: (sel) => (sel.indexOf("csrf") >= 0 ? csrf : null),
   createElement: (tag) => { const e = el(tag, {}); created.push(e); return e; },
   addEventListener: (type, fn) => { (listeners[type] = listeners[type] || []).push(fn); } };
-vm.runInNewContext(script, { window: win, document: doc, URLSearchParams, fetch() {} });
+vm.runInNewContext(script, { window: win, document: doc, URLSearchParams, FormData, fetch() {} });
 const fire = (type, target) => { const ev = { target, prevented: false, preventDefault() { this.prevented = true; } }; (listeners[type] || []).forEach((f) => f(ev)); return ev; };
 const sent = (form) => Object.fromEntries(form.children.map((c) => [c.name, c.value]));
 function check(ok, msg) { if (!ok) { console.error(msg); process.exit(1); } }
@@ -288,6 +303,26 @@ got = sent(keep);
 check(keep.method === "post" && keep.action === "/m/email/layout/keep", "the keep form goes to the wrong place");
 check(got.context === "ctx-fresh" && got.csrf === "frame-csrf" && got.next === customize.attrs.href, "the keep form lacks its sign-in or its way on");
 check(got["keep.body"] === "Draft text" && got["keep.bcc"] === "copy@example.test", "the keep form lacks the draft");
+// The matter search (E06) reloads the screen with the search and the marked matter;
+// the typed fields go with it, and the search's address is where it opens.
+const search = el("form", { action: "/m/email/compose", "data-keep-form": "1" });
+search.appendChild(el("input", { name: "context", value: "ctx-fresh" }));
+search.appendChild(el("input", { name: "kind", value: "quick" }));
+search.appendChild(el("input", { name: "matter_q", value: "rivera" }));
+search.appendChild(el("input", { name: "matter_id", type: "radio", value: "m-2", checked: true }));
+const evSearch = fire("submit", search);
+const keepSearch = created.filter((c) => c.tagName === "form").pop();
+check(evSearch.prevented && keepSearch && keepSearch.submitted === 1, "the matter search did not send the draft first");
+got = sent(keepSearch);
+check(keepSearch.action === "/m/email/layout/keep" && keepSearch.method === "post", "the matter search's keep form goes to the wrong place");
+check(got.next === "/m/email/compose?context=ctx-fresh&kind=quick&matter_q=rivera&matter_id=m-2", "the search's way on is wrong: " + got.next);
+check(got["keep.body"] === "Draft text" && got["keep.bcc"] === "copy@example.test", "the matter search dropped the draft");
+// The Change link beside a chosen matter goes the same way.
+const change = el("a", { "data-keep-link": "1", href: "/m/email/compose?context=ctx-fresh&kind=quick" });
+const evChange = fire("click", change);
+const keepChange = created.filter((c) => c.tagName === "form").pop();
+check(evChange.prevented && keepChange && keepChange.submitted === 1, "the Change link did not send the draft first");
+check(sent(keepChange).next === change.attrs.href, "the Change link's way on is wrong");
 check(modals === 0, "the script used a dialog the sandbox blocks");
 console.log("ok");
 `

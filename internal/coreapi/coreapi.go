@@ -369,6 +369,37 @@ func (c *Client) ListMatters(ctx context.Context, a Auth, q string, limit int) (
 	return page.Data, err
 }
 
+// MatterHit is one matter a matter lookup found (GET /api/v1/matters/lookup), the way
+// the matter pickers show it: its number, name, status, and its client's name. Client
+// is the matter's primary client, or, when none is primary, the client added first; it
+// is empty when the matter has no client.
+type MatterHit struct {
+	MatterID string `json:"matter_id"`
+	Number   string `json:"number"`
+	Name     string `json:"name"`
+	Client   string `json:"client"`
+	Status   string `json:"status"`
+	Label    string `json:"label"`
+}
+
+// LookupMatters finds the matters a can read whose number, name or client's name holds
+// q, case aside; a matter whose number or id is the whole of q comes first. The search
+// is scoped to what a may see, and a client-only auth is refused. Empty q gives the
+// pickers' starting list: the first matters in the pickers' order. more reports that
+// matches were left out past the core's page cap.
+func (c *Client) LookupMatters(ctx context.Context, a Auth, q string) (hits []MatterHit, more bool, err error) {
+	var out struct {
+		Data []MatterHit `json:"data"`
+		More bool        `json:"more"`
+	}
+	v := url.Values{}
+	if q != "" {
+		v.Set("q", q)
+	}
+	err = c.Call(ctx, http.MethodGet, "/api/v1/matters/lookup?"+v.Encode(), a, "", nil, &out)
+	return out.Data, out.More, err
+}
+
 // Party is a matter party.
 type Party struct {
 	ID        string `json:"id"`

@@ -131,14 +131,17 @@ func (s *Server) addinSuggest(w http.ResponseWriter, r *http.Request, v Viewer) 
 	return nil
 }
 
+// addinMatters is the add-in's matter search: the core's scoped matter lookup, so the
+// taskpane's list carries the client name beside the number, name and status (spec,
+// read mode).
 func (s *Server) addinMatters(w http.ResponseWriter, r *http.Request, v Viewer) error {
-	ms, err := s.Core.ListMatters(r.Context(), v.Auth(), r.URL.Query().Get("q"), matterPickRows)
+	hits, _, err := s.Core.LookupMatters(r.Context(), v.Auth(), r.URL.Query().Get("q"))
 	if err != nil {
 		return err
 	}
 	out := []addinMatter{}
-	for _, m := range ms {
-		out = append(out, addinMatter{ID: m.ID, Number: m.Number, Name: m.Name, Status: m.Status})
+	for _, h := range hits {
+		out = append(out, addinMatter{ID: h.MatterID, Number: h.Number, Name: h.Name, Status: h.Status, Client: h.Client})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": out})
 	return nil

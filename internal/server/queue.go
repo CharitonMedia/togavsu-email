@@ -34,8 +34,11 @@ type Suggestion struct {
 	MatterID string `json:"matter_id"`
 	Number   string `json:"number"`
 	Name     string `json:"name"`
-	Status   string `json:"status"`
-	Via      string `json:"via"`
+	// Client names the matter's client on the screens that file to it (the file
+	// dialog); the queue leaves it empty, for the page's render cost.
+	Client string `json:"client,omitempty"`
+	Status string `json:"status"`
+	Via    string `json:"via"`
 }
 
 // QueueRow is one row of the unfiled queue.
@@ -362,14 +365,24 @@ func (s *Server) deferAll(w http.ResponseWriter, r *http.Request, v Viewer) erro
 	return done(w, r, v, "/unfiled", http.StatusOK, map[string]int{"deferred": n})
 }
 
+// matterSearch is GET /api/matters: the scoped matter search the bots and the add-in
+// file to. It is the core's matter lookup (GET /api/v1/matters/lookup): matters the
+// viewer may see whose number, name or client's name holds q, an exact number or id
+// first, and empty q the pickers' starting list. Each hit carries the matter's client
+// name beside its number, name and status, so a filing screen can tell similar matters
+// apart before it files.
 func (s *Server) matterSearch(w http.ResponseWriter, r *http.Request, v Viewer) error {
 	if !v.Staff() {
 		return errNotFound
 	}
-	ms, err := s.Core.ListMatters(r.Context(), v.Auth(), r.URL.Query().Get("q"), matterPickRows)
+	hits, _, err := s.Core.LookupMatters(r.Context(), v.Auth(), r.URL.Query().Get("q"))
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"data": ms})
+	out := []map[string]string{}
+	for _, h := range hits {
+		out = append(out, map[string]string{"id": h.MatterID, "number": h.Number, "name": h.Name, "status": h.Status, "client": h.Client})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": out})
 	return nil
 }

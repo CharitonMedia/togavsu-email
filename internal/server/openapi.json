@@ -439,12 +439,13 @@
    "get": {
     "operationId": "searchMatters",
     "summary": "Search matters to file email to (staff)",
+    "description": "The core's scoped matter lookup: the matters the viewer may see whose number, name or client's name holds q, an exact number or id first, and the pickers' starting list with no q. Each hit names the matter's client beside its number, name and status.",
     "parameters": [
      {
       "name": "q",
       "in": "query",
       "required": false,
-      "description": "Matter name, number or client",
+      "description": "Matter number, name or client",
       "schema": {
        "type": "string"
       }
@@ -461,7 +462,25 @@
           "data": {
            "type": "array",
            "items": {
-            "$ref": "#/components/schemas/Matter"
+            "type": "object",
+            "properties": {
+             "id": {
+              "type": "string"
+             },
+             "number": {
+              "type": "string"
+             },
+             "name": {
+              "type": "string"
+             },
+             "status": {
+              "type": "string"
+             },
+             "client": {
+              "type": "string",
+              "description": "The matter's client's name, when it has one"
+             }
+            }
            }
           }
          },
@@ -1619,12 +1638,13 @@
    "get": {
     "operationId": "addinSearchMatters",
     "summary": "Matter search for the Outlook add-in",
+    "description": "The core's scoped matter lookup: the matters the viewer may see whose number, name or client's name holds q. Each hit names the matter's client beside its number, name and status.",
     "parameters": [
      {
       "name": "q",
       "in": "query",
       "required": false,
-      "description": "Matter name, number or client",
+      "description": "Matter number, name or client",
       "schema": {
        "type": "string"
       }
@@ -1642,7 +1662,24 @@
            "type": "array",
            "items": {
             "type": "object",
-            "properties": {}
+            "properties": {
+             "id": {
+              "type": "string"
+             },
+             "number": {
+              "type": "string"
+             },
+             "name": {
+              "type": "string"
+             },
+             "status": {
+              "type": "string"
+             },
+             "client": {
+              "type": "string",
+              "description": "The matter's client's name, when it has one"
+             }
+            }
            }
           }
          },
@@ -3045,6 +3082,10 @@
      },
      "matter": {
       "$ref": "#/components/schemas/Matter"
+     },
+     "matter_gone": {
+      "type": "boolean",
+      "description": "The matter the address named is not available to the viewer: the screen warns and offers the matter search again"
      },
      "files": {
       "type": "array",
