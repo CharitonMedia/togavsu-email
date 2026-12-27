@@ -235,11 +235,28 @@ func (s *Server) accountsPage(w http.ResponseWriter, r *http.Request, v Viewer) 
 	if err != nil {
 		return err
 	}
+	// After a failed notices save the browser is sent back here with ?notices=failed:
+	// what was typed comes back once, over the saved preferences (keep.go), and the
+	// notices panel says the save did not happen.
+	failed := r.URL.Query().Get("notices") == "failed"
+	if failed {
+		for field, val := range s.kept.take(s.now(), v.UserID, pageAccounts, "") {
+			switch field {
+			case "signature_text":
+				p.SignatureText = val
+			case "notify_unfiled":
+				p.NotifyUnfiled = val == "true"
+			}
+		}
+	}
 	var skip []string
 	if !v.Admin() {
 		skip = append(skip, "outlook")
 	}
 	data := map[string]any{"Title": "Mail accounts", "Ctx": v.Token, "Accounts": as, "Admin": v.Admin(), "Prefs": p, "L": s.screen(r, v.Token, pageAccounts, skip...)}
+	if failed {
+		data["NoticeWarning"] = "The preferences were not saved. The form keeps what you typed."
+	}
 	ms := s.mailServers(r.Context())
 	if ms.Problem != "" {
 		data["MailServerProblem"] = ms.Problem

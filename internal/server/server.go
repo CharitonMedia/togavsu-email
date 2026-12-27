@@ -378,8 +378,8 @@ func decode(r *http.Request, dst any) error {
 			switch {
 			case strings.HasSuffix(k, "[]"):
 				obj[strings.TrimSuffix(k, "[]")] = vs
-			case len(vs) == one && (vs[zero] == "on" || vs[zero] == "true" || vs[zero] == "false"):
-				obj[k] = vs[0] != "false"
+			case isCheckbox(vs):
+				obj[k] = checkboxTick(vs)
 			default:
 				obj[k] = vs[0]
 			}
@@ -395,6 +395,33 @@ func decode(r *http.Request, dst any) error {
 		return fail(http.StatusBadRequest, "validation_failed", "bad JSON body")
 	}
 	return nil
+}
+
+// isCheckbox reports whether vs are one tick box's values as a browser sends them: the
+// box on its own, or the hidden false field beside it, ticked or not. Every value is
+// "on", "true" or "false".
+func isCheckbox(vs []string) bool {
+	if len(vs) == zero {
+		return false
+	}
+	for _, v := range vs {
+		if v != "on" && v != "true" && v != "false" {
+			return false
+		}
+	}
+	return true
+}
+
+// checkboxTick is one tick box's values as a single tick: the box is ticked when any
+// of its values is "true" or "on", so the hidden false beside a ticked true box ticks
+// it, in either order.
+func checkboxTick(vs []string) bool {
+	for _, v := range vs {
+		if v != "false" {
+			return true
+		}
+	}
+	return false
 }
 
 // lenient decodes form-made JSON where numbers and lists arrive as strings.
