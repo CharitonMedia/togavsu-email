@@ -265,3 +265,63 @@ func TestMatterSearchAPICarriesClient(t *testing.T) {
 		t.Fatalf("the client's search: %d", code)
 	}
 }
+
+// Clicking Change when composing from a matter-scoped context token or replying to a
+// filed message opens the matter picker instead of immediately restoring the implicit
+// matter, and searching stays in picker mode until another matter is chosen.
+func TestComposeChangeBypassesImplicitMatter(t *testing.T) {
+	e := newEnv(t)
+	planning, _ := riveraMatters(e)
+
+	// Matter-scoped context token starts with e.m42 selected and offers Change with
+	// pick_matter=1.
+	scopedTok := e.core.ContextFor(e.staff, e.m42.ID)
+	body := e.open("/compose", scopedTok)
+	if !contains(body, "2026-0042 Rivera estate", "pick_matter=1", "data-keep-link") {
+		t.Fatalf("scoped compose missing matter or Change link: %s", body)
+	}
+	// Clicking Change opens the picker and drops the implicit matter from the send form.
+	body = e.open("/compose?kind=quick&pick_matter=1", scopedTok)
+	if !contains(body, "data-keep-form", `name="pick_matter" value="1"`, "2026-0043", "Rivera estate planning") {
+		t.Fatalf("Change did not open picker for scoped token: %s", body)
+	}
+	if strings.Contains(body, `type="hidden" name="matter_id"`) {
+		t.Fatalf("Change left implicit matter_id on send form: %s", body)
+	}
+	// Searching stays in picker mode; choosing selects the new matter.
+	body = e.open("/compose?kind=quick&pick_matter=1&matter_q=planning", scopedTok)
+	if !contains(body, "2026-0043", "Rivera estate planning") || strings.Contains(body, "2026-0042") {
+		t.Fatalf("picker search under scoped token failed: %s", body)
+	}
+	body = e.open("/compose?kind=quick&pick_matter=1&matter_q=planning&matter_id="+planning, scopedTok)
+	if !contains(body, "2026-0043 Rivera estate planning", "Dana Rivera", `name="matter_id" value="`+planning+`"`) {
+		t.Fatalf("choosing another matter under scoped token failed: %s", body)
+	}
+
+	// Replying to a filed message starts with the filing's matter; Change opens the
+	// picker instead of restoring the original filing's matter.
+	e.connect(e.admin, "filing", filingAddr)
+	e.box(filingAddr).Deliver("INBOX", msg("pat@client.example.test", filingAddr, "Status", "Hello").Raw())
+	e.sync()
+	filed := e.only("filed")
+	if len(filed) != 1 {
+		t.Fatalf("expected 1 filed message, got %+v", filed)
+	}
+	msgID := filed[0].ID
+	tok := e.core.ContextFor(e.staff, "")
+	body = e.open("/compose?reply_to="+msgID+"&kind=reply", tok)
+	if !contains(body, "2026-0042 Rivera estate", "pick_matter=1") {
+		t.Fatalf("reply compose missing filing matter or Change link: %s", body)
+	}
+	body = e.open("/compose?reply_to="+msgID+"&kind=reply&pick_matter=1", tok)
+	if !contains(body, "data-keep-form", "2026-0043", "Rivera estate planning") {
+		t.Fatalf("Change did not open picker on filed reply: %s", body)
+	}
+	if strings.Contains(body, `type="hidden" name="matter_id"`) {
+		t.Fatalf("Change left reply filing's matter_id on send form: %s", body)
+	}
+	body = e.open("/compose?reply_to="+msgID+"&kind=reply&pick_matter=1&matter_id="+planning, tok)
+	if !contains(body, "2026-0043 Rivera estate planning", `name="matter_id" value="`+planning+`"`) {
+		t.Fatalf("choosing another matter on filed reply failed: %s", body)
+	}
+}

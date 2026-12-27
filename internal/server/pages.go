@@ -500,8 +500,9 @@ func (s *Server) composeDraft(ctx context.Context, v Viewer, q url.Values) (Comp
 		return ComposeDraft{}, errNotFound
 	}
 	d := ComposeDraft{Kind: "quick", heading: "New email", IdempotencyKey: "c-" + randomKey(), Files: []coreapi.File{}, Accounts: []store.Account{}}
+	pickMatter := q.Get("pick_matter") != ""
 	matterID := q.Get("matter_id")
-	if matterID == "" {
+	if matterID == "" && !pickMatter {
 		matterID = v.Matter
 	}
 	if id := q.Get("reply_to"); id != "" {
@@ -538,7 +539,7 @@ func (s *Server) composeDraft(ctx context.Context, v Viewer, q url.Values) (Comp
 			d.heading = "Forward"
 		}
 		d.Subject, d.Body = subj, quote(m)
-		if f, err := s.Store.Filing(ctx, m.ID); err == nil && matterID == "" {
+		if f, err := s.Store.Filing(ctx, m.ID); err == nil && matterID == "" && !pickMatter {
 			matterID = f.MatterID
 		}
 	}

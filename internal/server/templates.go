@@ -254,11 +254,11 @@ var composeTpl = parseScreen(`{{template "nav" .}}
 <div class="field"><label>Bcc</label><input type="text" name="bcc" value="{{.Bcc}}" size="60" form="compose-form" data-keep="bcc"></div>
 {{else if eq .Panel "subject"}}<div class="field"><label>Subject</label><input type="text" name="subject" value="{{.Subject}}" size="60" form="compose-form" data-keep="subject"></div>
 <div class="field"><label>Matter</label><span class="muted">optional — choose one to file to</span>
-{{if .Matter}}<div>{{.Matter.Number}} {{.Matter.Name}}{{if .MatterClient}} — {{.MatterClient}}{{end}} <a href="{{m "/compose"}}?context={{.Ctx}}&kind={{.Kind}}&reply_to={{.ReplyTo}}&matter_q={{urlquery .MatterQuery}}" data-keep-link>Change</a></div>
-{{else}}<form method="get" action="{{m "/compose"}}" data-keep-form><input type="hidden" name="context" value="{{.Ctx}}"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="reply_to" value="{{.ReplyTo}}">
+{{if .Matter}}<div>{{.Matter.Number}} {{.Matter.Name}}{{if .MatterClient}} — {{.MatterClient}}{{end}} <a href="{{m "/compose"}}?context={{.Ctx}}&kind={{.Kind}}&reply_to={{.ReplyTo}}&matter_q={{urlquery .MatterQuery}}&pick_matter=1" data-keep-link>Change</a></div>
+{{else}}<form method="get" action="{{m "/compose"}}" data-keep-form><input type="hidden" name="context" value="{{.Ctx}}"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="reply_to" value="{{.ReplyTo}}"><input type="hidden" name="pick_matter" value="1">
 {{if .MatterGone}}<p class="warn">The matter named in the address is no longer available; the email is not filed anywhere.</p>{{end}}
 <input type="text" name="matter_q" value="{{.MatterQuery}}" placeholder="Matter number, name or client" aria-label="Search matters" data-keep="matter_q"> <button>Search</button></form>
-{{if .MatterHits}}<form method="get" action="{{m "/compose"}}" data-keep-form><input type="hidden" name="context" value="{{.Ctx}}"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="reply_to" value="{{.ReplyTo}}"><input type="hidden" name="matter_q" value="{{.MatterQuery}}">
+{{if .MatterHits}}<form method="get" action="{{m "/compose"}}" data-keep-form><input type="hidden" name="context" value="{{.Ctx}}"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="reply_to" value="{{.ReplyTo}}"><input type="hidden" name="matter_q" value="{{.MatterQuery}}"><input type="hidden" name="pick_matter" value="1">
 {{range .MatterHits}}<label><input type="radio" name="matter_id" value="{{.MatterID}}"> {{if .Number}}{{.Number}} · {{end}}{{.Name}}{{if .Client}} — {{.Client}}{{else}}{{if .Status}} ({{.Status}}){{end}}{{end}}</label><br>{{end}}
 <button>Choose</button></form>
 {{if .MatterMore}}<p class="muted">The first {{len .MatterHits}} matches are shown. Search for a number or a name to narrow it down.</p>{{end}}
