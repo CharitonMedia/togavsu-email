@@ -443,12 +443,48 @@ func (s *Server) savePrefs(w http.ResponseWriter, r *http.Request, v Viewer) err
 		NotifyUnfiled bool   `json:"notify_unfiled"`
 		Signature     string `json:"signature_text"`
 	}
-	if err := decode(r, &b); err != nil {
-		return err
-	}
+	err := decode(r, &b)
 	p := store.Prefs{UserID: v.UserID, NotifyUnfiled: b.NotifyUnfiled, SignatureText: b.Signature}
-	if err := s.Store.SavePrefs(r.Context(), p); err != nil {
-		return err
+	if err == nil {
+		err = s.Store.SavePrefs(r.Context(), p)
+	}
+	if err != nil {
+		if !isForm(r) {
+			return err
+		}
+		// Failed input keeps what was typed: the keeper holds the form's values for
+		// the screen's next open (keep.go), and the browser goes back to the accounts
+		// screen, which draws them with a line saying the save did not happen. A
+		// re-rendered form could not carry the core's frame CSRF token, which the core
+		// supplies on GETs only, so the screen is drawn again by the GET the redirect
+		// causes.
+		typed, terr := s.typedPrefs(r, v)
+		if terr != nil {
+			return terr
+		}
+		tick := "false"
+		if typed.NotifyUnfiled {
+			tick = "true"
+		}
+		s.kept.put(s.now(), v.UserID, pageAccounts, "", map[string]string{"signature_text": typed.SignatureText, "notify_unfiled": tick})
+		return done(w, r, v, "/accounts?notices=failed", http.StatusOK, p)
 	}
 	return done(w, r, v, "/accounts", http.StatusOK, p)
+}
+
+// typedPrefs is the viewer's saved preferences with the notices form's submitted
+// values over them: the typed signature, and the typed notice choice when it can be
+// read.
+func (s *Server) typedPrefs(r *http.Request, v Viewer) (*store.Prefs, error) {
+	p, err := s.Store.Prefs(r.Context(), v.UserID)
+	if err != nil {
+		return nil, err
+	}
+	if vs, ok := r.PostForm["signature_text"]; ok && len(vs) > zero {
+		p.SignatureText = vs[zero]
+	}
+	if vs, ok := r.PostForm["notify_unfiled"]; ok && isCheckbox(vs) {
+		p.NotifyUnfiled = checkboxTick(vs)
+	}
+	return &p, nil
 }
