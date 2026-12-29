@@ -328,139 +328,286 @@ help:
   pages:
     - id: overview
       title: Email
-      keywords: [email, mail, inbox, filing, unfiled]
+      keywords: [email, mail, inbox, filing, unfiled, sent mail, search email, client emails, save email to matter, email history, eml, Gmail, Outlook, read email, mark unread]
       covers: [email.inbox, email.unfiled, /modules/email/tabs/inbox, /modules/email/tabs/matter]
       body: |
-        The Email module connects the mail your firm already uses (Gmail, Microsoft 365,
-        Outlook.com, or any IMAP/SMTP server) and files it to matters.
+        The Email module connects the mail your firm already uses (Gmail, Microsoft 365, Outlook.com, or an IMAP and SMTP server) and files client mail and court notices to matters. Admins, attorneys, and staff can use it. Accountant and client sign-ins can't open its Mail screens.
 
-        - **Mail** (sidebar, Communications > Mail) shows your Inbox and Sent folders.
-          Open a message to reply, reply all, forward, file it to a matter, or mark it read.
-        - **Unfiled email** (sidebar, Communications > Unfiled email) lists the mail the
-          module could not place on its own. The count beside it is what is waiting for you.
-        - The **Inbox** widget on the home screen shows your unread count, your ten newest
-          messages, and how many unfiled items you can act on. Click its title to open Mail.
-        - The **Unfiled email** widget shows the eight oldest unfiled items with their age
-          and the best suggestion. Click a row to file it.
-        - On a matter, the **Mail** tab lists every message filed to the matter, grouped by
-          thread, and the **Recent mail** panel shows the five newest.
+        ### Read your mail in Togavsu
 
-        A filed message lands on the matter as an HTML copy with its links kept. The
-        original message is saved beside it, unchanged, as a file ending in .eml. Its
-        attachments become separate files, linked to the copy, and one note records the
-        filing. Doc Tender then names and folders those files like any other arriving file.
+        Open **Mail** in the sidebar, under Communications. It shows your own connected mailbox: **Inbox** and **Sent**, the 100 newest messages, and how many are unread. Mail to a shared firm mailbox, such as clients@, doesn't show here. It's on the matter it was filed to, or in **Unfiled email**.
 
-        Each email screen can be arranged with **Customize**: move panels up or down,
-        move them to the side column, hide them, or save the setup under a name. If you
-        change the layout of **New email** while you write, what you typed comes back
-        when the page opens again.
+        Open a message to **Reply**, **Reply all**, **Forward**, **File to a matter**, or **Mark read**. Reading a message in Togavsu never marks it read by itself. **Mark read** and **Mark unread** change it in the mailbox too. If the page says you have no mail account connected, click **Connect one**.
+
+        ### Find an email
+
+        Type in **Search email** at the top of any email screen and press Enter. It shows up to 25 messages: your own mail, mail filed to matters you can open, and unfiled mail in the firm's mailboxes. Togavsu's own search box finds email too.
+
+        To see everything filed to one matter, open the matter's **Mail** tab. Messages are grouped by conversation. The **Recent mail** panel on the matter shows the five newest.
+
+        ### What filing an email to a matter does
+
+        Filing saves the message on the matter as an HTML copy with its links kept, the original message as a file ending in .eml, and each attachment as its own file. One note records the filing. Doc Tender then names and folders the files like any others that arrive.
+
+        Filing doesn't share anything with the client. The client sees a filed file only after someone turns on **Share with Client** for it.
+
+        What happens in the mailbox depends on the account: your own mail stays and gets a Filed label, mail in the firm's filing mailbox is deleted from the mailbox, and court notices move to a Filed folder. There is no button to move a filed message to another matter or unfile it. If it went to the wrong matter, move its files and note in the matter itself.
+
+        ### The email widgets on the home screen
+
+        The **Inbox** widget shows your unread count, your ten newest messages, and how many unfiled messages you can act on. The **Unfiled email** widget shows the eight oldest unfiled messages with their age and the best suggestion. The rows can't be clicked. Click the widget's title to open the full screen, and open or file the message there.
+
+        ### Arrange the email screens
+
+        On any email screen, click **Customize** to move panels up or down, move them to the side column, or hide them, then **Done**. Only you see your arrangement. **Save as** keeps it under a name. If you change the layout of **New email** while you write, what you typed comes back when the page opens again. If part of a screen is missing, look under Hidden panels.
     - id: accounts
       title: Connecting mail accounts
-      keywords: [gmail, microsoft, outlook, imap, smtp, account, connect]
+      keywords: [gmail, microsoft, outlook, office 365, imap, smtp, account, connect, add mailbox, mail account, reconnect, needs_reauth, signature, sync, remove account, pause mail, client id, app registration, email password]
       covers: [/modules/email/tabs/accounts]
       body: |
-        Open **Communications > Mail**, then the **Mail accounts** tab.
+        Mail accounts are connected on the **Mail accounts** page: open **Mail** in the sidebar, then **Mail accounts** at the top. You see your own accounts there. An admin sees every account in the firm, but not the mail in someone else's personal account.
 
-        - **Connect Gmail** or **Connect Microsoft** opens the provider's sign-in page in a
-          new window. Sign in and allow access. The window closes and the account shows as
-          Connected. The admin enters the firm's Google and Microsoft app keys first, under
-          **Administrative > Modules and marketplace**, on the Email card's **Settings**.
-        - **Connect IMAP/SMTP** uses the firm's mail server. The admin enters it first in
-          the **IMAP server** and **SMTP server** settings on the Email card under
-          **Administrative > Modules and marketplace** (a name or address such as mail.firm.com or
-          192.168.1.10, optionally with its port). Each account then takes its port,
-          security (TLS or STARTTLS), login, and password; an account can't point at another
-          server. Togavsu keeps the password encrypted, outside the module.
+        ### Connect your Gmail or Microsoft mailbox
 
-        Account roles, with what each does after a clean filing by default:
+        1. Open **Mail** in the sidebar, then **Mail accounts**.
+        2. Under **Connect an account**, leave **Role** at **Personal** for your own mailbox. Add a **Label** if you like.
+        3. Click **Connect Gmail** or **Connect Microsoft**. The provider's sign-in opens in a new window.
+        4. Sign in and allow access. Close the window when it says the address is connected.
 
-        - **Personal**: one person's mailbox. Anyone on staff can connect their own; the
-          admin can connect one for someone else. Filed mail gets a Filed label and stays.
-        - **Filing**: the firm's client mailbox (for example clients@). Mail is deleted from
-          the mailbox after a clean filing. The original message is saved on the matter
-          first. Plus addressing (filing+2026-0042@) is on.
-        - **Court**: the e-filing notice mailbox. Filed notices are marked read and moved to
-          a Filed folder, the only choice a court account has. Sending starts off.
+        The account shows **Connected**. Togavsu reads the last 30 days of mail first, then checks for new mail every 5 minutes. An admin can change both numbers. If it says the admin has not entered this provider's app keys, see the setup section below.
 
-        The admin sees every account's status and can pause or remove any account. Personal
-        mail is shown only to the person who owns the account.
+        ### Connect a mailbox on the firm's own mail server
+
+        1. Open **Mail accounts** and find **Connect IMAP/SMTP**.
+        2. Pick the **Role** and type the mailbox's **Address**.
+        3. Check the ports and the security (tls or starttls). The server names come from the firm's settings and can't be changed here.
+        4. Type the **Login** and **Password**, then press **Connect**.
+
+        Togavsu keeps the password encrypted and never shows it again. If the panel says the firm's server isn't set, an admin fills in **IMAP server** and **SMTP server** on the Email card under [Administrative > Modules and marketplace](/admin?tab=modules), such as mail.firm.com or 192.168.1.10.
+
+        ### Set up Gmail and Microsoft sign-in for the firm
+
+        An admin does this once, before anyone can use **Connect Gmail** or **Connect Microsoft**.
+
+        1. In Google Cloud, make an OAuth client that allows the `gmail.modify` scope. For Microsoft, register an app in Microsoft Entra that allows `Mail.ReadWrite`, `Mail.Send`, and `offline_access`.
+        2. In each, add the redirect address: your Togavsu address followed by `/m/email/oauth/callback`.
+        3. Open [Administrative > Modules and marketplace](/admin?tab=modules) and find the Email card.
+        4. Under Settings, enter the client id and client secret for Google, Microsoft, or both.
+        5. Click Save settings.
+
+        The Microsoft tenant is `organizations` by default, which covers work accounts. For Outlook.com mailboxes too, enter `common`. The card must also have the provider's internet addresses approved.
+
+        ### Personal, Filing, and Court accounts
+
+        The **Role** you pick when you connect a mailbox decides what happens to filed mail:
+
+        - **Personal**: one person's own mailbox. Filed mail gets a Filed label and stays where it is. Only that person sees its unfiled mail.
+        - **Filing**: the firm's shared client mailbox, such as clients@. Mail is deleted from the mailbox once the original is saved on the matter. Mail to filing+2026-0042@ files to matter 2026-0042.
+        - **Court**: the mailbox that gets e-filing notices. Filed notices are marked read and moved to a Filed folder. It can't send mail.
+
+        Anyone on staff can connect their own personal account. Only an admin can connect a **Filing** or **Court** account, or connect a personal account for someone else. Pick the role with care: it can't be changed later, and an address that was removed can't be connected again.
+
+        ### Buttons on a connected mail account
+
+        On **Mail accounts**, each account has:
+
+        - **Sync now** reads new mail right away.
+        - **Pause** stops filing from this account. Togavsu still reads new mail and holds it. **Resume** files what waited.
+        - **Reconnect** signs in to Google or Microsoft again.
+        - **Default send**, for admins, makes it the account that sends for people without their own.
+        - **System mail**, for admins, lets Togavsu's own mail go out through it.
+        - **Remove** disconnects it and deletes its stored password or sign-in, with no question first. Mail already filed stays on its matters. The same address can't be connected again afterward, so press **Pause** if you may want it back.
+
+        ### When a mail account needs to be connected again
+
+        An account that shows `needs_reauth` can't read or send mail until someone signs in again. This happens after a password change, or when Google or Microsoft ends the sign-in. The person who owns the account gets a notification. For a filing or court account, the admin who connected it gets it.
+
+        Open **Mail accounts** and click **Reconnect** for Gmail or Microsoft, then sign in. The gray line under the status says what the provider answered.
+
+        **Reconnect** doesn't work for an account on the firm's own mail server, and there is no field for a new password. Set the mailbox's password on the mail server back to the one you connected it with. Don't press **Remove** to start over, because the address can't be connected a second time.
+
+        ### Set your email signature and unfiled notices
+
+        On **Mail accounts**, under **Your notices**, type your **Signature** and press **Save**. It's added to a new email you write in Togavsu. Replies and forwards don't get it, so type your name there.
+
+        Tick **Tell me about every new unfiled email** to be notified when mail in the firm's mailboxes can't be placed. You hear at most once every 15 minutes. The admin who connected a firm mailbox gets these without ticking the box, and you always hear about your own mailbox.
+
+        ### Why a mailbox can't be connected
+
+        - "that address is already connected": it's on the list already, maybe under another person, which an admin can see. An address someone removed earlier gives this message too, and it can't be connected again.
+        - "the admin has not entered this provider's app keys": an admin adds the Google or Microsoft client id and secret first.
+        - "The provider did not allow access.": the sign-in was canceled, or your Google or Microsoft admin blocks the app. Try again and press Allow.
+        - "This sign-in link is unknown or has expired.": sign-in must finish within 10 minutes. Start again.
+        - The port isn't allowed: the firm's server can be reached only on ports 993 and 143 for reading, and 587, 465, and 25 for sending.
     - id: unfiled
       title: The unfiled email queue
-      keywords: [unfiled, queue, defer, dismiss, file, retry]
+      keywords: [unfiled, queue, defer, dismiss, file, retry, email not filed, sort email, assign email to matter, review later, restore, no_contact, multiple_open_matters, wrong matter, delete email, missing email]
       covers: [email.unfiled, /modules/email/tabs/unfiled]
       body: |
-        Open **Communications > Unfiled email**. Each row shows the account, sender,
-        subject, when it arrived, the attachment count, why it was not filed, and the best
-        suggestion.
+        **Unfiled email** in the sidebar, under Communications, lists mail Togavsu couldn't place on a matter by itself. The number beside it is what waits for you: mail in the firm's shared and court mailboxes, and in your own. Each row shows the account, sender, subject, when it arrived, how many files it has, why it wasn't filed, and the best suggestion.
 
-        - **File** opens a preview beside a matter picker. Suggested matters come first;
-          search by matter name, number, or client name. Filed mail isn't shared with the
-          client: the client sees a filed file only after someone turns on
-          **Share with Client** for that file.
-        - **Defer** moves the message to a Review-Later folder in the mailbox. Deferred rows
-          show under the **Deferred** filter, where **Restore** brings them back.
-        - **Defer all** defers every row in view after you tick the box that names the count.
-        - **Dismiss** needs a reason. It deletes the message from a filing account and marks
-          it read on a court account. A personal account's copy stays as it was.
-        - **Retry** reads an error row again.
+        ### File an unfiled email to a matter
+
+        1. Open **Unfiled email** in the sidebar, under Communications.
+        2. Click **File** on the row. The message opens beside the matter picker.
+        3. Pick the matter under **Suggested matters**, or type a number, name, or client under **Find a matter** and press **Search**.
+        4. Press **File** beside the right matter.
+
+        The message, the original, and its attachments are saved on the matter, with a note. The client doesn't see any of it until someone turns on **Share with Client** for a file. In a filing mailbox, the message is then deleted from the mailbox. There is no unfile button, so check the matter's client before you press **File**.
+
+        ### Put an email off until later
+
+        In **Unfiled email**, press **Defer** on a row. The message moves to a Review-Later folder in the mailbox and leaves the list. To see deferred mail, click **Deferred** at the top. **Restore** puts a message back on the waiting list.
+
+        **Defer all** clears the whole list at once. Tick the box that names the count, then press the button. It defers every waiting message you can see, or every one from the account you filtered to. If new mail came in since you opened the page, reload it and try again.
+
+        ### Get rid of an email that belongs on no matter
+
+        In **Unfiled email**, type a reason beside the row and press **Dismiss**. What happens in the mailbox depends on the account:
+
+        - A filing mailbox deletes the message. Gmail moves it to Trash, Microsoft to Deleted Items, and the firm's own mail server deletes it for good.
+        - A court mailbox marks it read.
+        - Your personal mailbox keeps it as it was.
+
+        **Dismiss** has no question first and no restore in Togavsu. If you might need the message, use **Defer** instead.
+
+        ### What the reason in the Why column means
+
+        **Unfiled email** shows a short code for why a message wasn't filed:
+
+        - `no_contact`: no contact has the sender's or recipient's address. Add the address to the client's contact.
+        - `multiple_contacts`: the addresses belong to more than one contact.
+        - `no_open_matter`: the contact is on no open or on-hold matter.
+        - `multiple_open_matters`: the contact is on several, so you pick.
+        - `token_no_matter`, `token_multiple_matters`: the part after the plus sign in the address fits no matter, or several.
+        - `no_case_number`, `no_court_match`: the court notice names no case or client Togavsu knows. Add the case number to the matter.
+        - `case_number_matched_but_party_name_mismatch`: the case number fits, but the client's last name isn't in the notice.
+        - `multiple_case_matches`, `multiple_name_matches`: more than one matter fits.
+        - `ai_none`, `ai_pick_failed`: AI couldn't choose.
+        - `filing_failed`: saving it on the matter failed. File it by hand.
+
+        ### Stop the same sender from coming back as unfiled
+
+        Most unfiled mail comes from an address Togavsu doesn't know. Add the sender's email address to the right contact, and make sure that contact is a party on exactly one open or on-hold matter. Togavsu looks at unfiled mail again every hour, and whenever a matter or contact changes, so waiting messages from that sender can then file by themselves.
+
+        If one person is on several open matters, Togavsu won't guess. File those by hand, or have the sender reply to a message already filed on the right matter.
+
+        ### If the message is gone from the mailbox
+
+        Someone deleted or moved the email in Gmail, Outlook, or the mail server before it was filed. The filing page says it can be filed without its attachments, and the button reads **File without attachments**. That saves the text Togavsu kept. The attachments and the original message can't be saved, and the note on the matter names what is missing. If you need the attachments, ask the sender to send them again.
+
+        A row that shows an error instead has a **Retry** button, which reads the message again.
     - id: filing-rules
       title: How mail is matched to matters
-      keywords: [rules, matching, case number, plus address, thread]
+      keywords: [rules, matching, case number, plus address, thread, automatic filing, auto file, court notice, e-filing, Case.net, why did it file, AI pick, wrong matter, subaddress, firm domain]
       body: |
-        The module tries these steps in order and stops at the first one that decides:
+        Togavsu files mail by itself only when one matter clearly fits. It tries these tests in order and stops at the first one that decides:
 
-        1. **Already filed**: a message with the same Message-ID already on a matter is
-           marked a duplicate and filed nowhere else.
-        2. **Plus address** (filing accounts): mail to filing+2026-0042@ files to the matter
-           with that number or case number, or to the one open or on-hold matter of a client
-           with that last name.
-        3. **Thread**: a reply to a message already filed goes to that message's matter
-           while the matter is open or on hold.
-        4. **Court notices** (court accounts): the full case number in the notice, checked
-           against the client's last name in the caption; failing that, the client's first
-           and last name in the caption; failing that, when it is turned on, the model picks
-           among matters whose client shares the caption's surname, or says none.
-        5. **Address** (filing and personal accounts): exactly one contact must hold the
-           sender's or recipient's address, and that contact must be a party on exactly one
-           open or on-hold matter. Firm addresses never count.
+        1. The message is already on a matter. It's marked a duplicate.
+        2. The address has a matter number after a plus sign.
+        3. It answers a message already filed.
+        4. For a court mailbox, the case number or the client's name fits.
+        5. The sender's or recipient's address belongs to one contact on one matter.
 
-        Anything else waits in the unfiled queue with the reason. Personal mail from someone
-        who is not a contact stays in your inbox. Unfiled mail is matched again every hour
-        and whenever a matter or contact changes.
+        Anything else waits in [Unfiled email](/modules/email/tabs/unfiled) with the reason. Mail in your personal mailbox from someone who isn't a contact stays in your inbox and is never put in that queue.
+
+        ### File by sending to a plus address
+
+        Mail to the firm's filing mailbox with something after a plus sign files to that matter. For a mailbox named filing@yourfirm.com, write to filing+2026-0042@yourfirm.com to file to matter 2026-0042. The part after the plus sign can be the matter number, the court case number, or the last name of a client who has exactly one open or on-hold matter. Put that address in Bcc to file a message you send from another mail program. This works for **Filing** accounts only.
+
+        ### How replies and known addresses are filed
+
+        A reply goes to the same matter as the message it answers, as long as that matter is open or on hold.
+
+        Otherwise Togavsu looks at the addresses outside the firm on the message. Exactly one contact must have one of them, and that contact must be a party on exactly one open or on-hold matter. Two contacts who share an address, or a client with two open matters, send the message to the unfiled queue. The firm's own addresses never count. If your firm sends from a domain no connected account uses, an admin lists it under Firm mail domains on the Email card's settings.
+
+        ### How court notices are filed
+
+        A court mailbox looks for the case number first. The number must be on the matter, or in the matter's name, and the client's last name must be in the notice. If there is no number match, the client's first and last name together in the notice must fit exactly one matter. Last, if an admin left it on, AI picks among matters whose client's last name is in the notice, or says none.
+
+        So put the court case number on the matter as soon as you have it, and make sure the client's last name matches the caption. Case numbers are read in Missouri's trial and appellate formats. A firm in another state changes the Court case number patterns setting on the Email card.
     - id: quick-email
       title: Sending email
-      keywords: [compose, quick email, new email, reply, send]
+      keywords: [compose, quick email, new email, reply, send, email the client, forward, attach a file, cc, bcc, from address, signature, email attachment, write an email, sent copy, no account]
       covers: [email.new-email, email.email-client]
       body: |
-        Use **New email** in the header's Quick create menu, or **Email the client** on a
-        matter, which fills in the matter and the primary client's address.
+        You can send email from Togavsu with your own connected mailbox, and the sent copy is saved on the matter. Use **New email** in the Quick create menu, or **Email the client** on a matter. **Email the client** fills in the matter and the primary client's address.
 
-        Enter To, and optionally Cc and Bcc, a subject, and the message. Pick a matter to
-        file the sent copy there, and attach files from that matter (20 MB in all). The
-        message is sent from your account, or the firm's default sending account.
-        A message with no valid To address or no text is not sent. If you hid the
-        Recipients, Subject and matter, or Message panel, **Send** waits until you show
-        it again.
+        ### Send an email from a matter
+
+        1. Open the matter and click **Email the client**, or pick **New email** in Quick create.
+        2. Check **To**. Add **Cc** and **Bcc** if you need them, with commas between addresses.
+        3. Type the **Subject**.
+        4. Under **Matter**, check the matter, or search for one and press **Choose**. Without a matter, the email is sent but not saved to any matter.
+        5. Tick the files to attach, and write the message.
+        6. Press **Send**.
+
+        The page says "Sent." when it went out. An email can't be called back, and Togavsu asks no question first.
+
+        ### Attach files to an email
+
+        New email lists the matter's files under **Attachments**. Choose the matter first, or no files show. All attachments together can be up to 20 MB. You can't attach a file from your computer here: add it to the matter's documents first, then open the email again.
+
+        **Forward** quotes the message's text but doesn't carry its attachments. If the message is filed, its attachments are on the matter, so tick them there. For something large or private, a portal message is the better way.
+
+        ### Which address an email is sent from
+
+        Leave **From** on **(automatic)** and Togavsu picks. A reply goes out from the mailbox the message came to, if you may send from it. Otherwise it uses your own personal account, then the firm's default sending account. **From** lists only your own connected mailboxes.
+
+        Any staff member can send through the firm's filing mailbox when it's the default. Court accounts never send. An admin sets the default with **Default send** on [Mail accounts](/modules/email/tabs/accounts).
+
+        ### Why an email won't send
+
+        - "there is no account you may send from": connect your own mailbox on [Mail accounts](/modules/email/tabs/accounts), or have an admin press **Default send** on a firm account.
+        - "at least one address is required" or "not a valid address": fix **To**, **Cc**, or **Bcc**. Use only addresses, with no names.
+        - "the message is empty": type something in the message box.
+        - "attachments total more than 20 MB": send fewer files, or share them in the client portal.
+        - **Send** is gray and names a panel to show: you hid the Recipients, Subject and matter, or Message panel. Click **Customize** and show it.
+        - The account needs to be connected again: use **Reconnect** on Mail accounts.
+
+        If emails say "Sent." but nobody gets them, an admin should check that the setting to record every send and deliver none is off on the Email card.
     - id: outlook
       title: The Outlook add-in
-      keywords: [outlook, add-in, office]
+      keywords: [outlook, add-in, office, plugin, file from outlook, manifest, taskpane, sideload, outlook button, outlook sign in, file sent copy, Office 365, addin]
       body: |
-        On the **Mail accounts** tab, the admin downloads **manifest.xml** and deploys it to
-        the firm's Microsoft 365 tenant (or sideloads it in Outlook).
+        The Outlook add-in files mail to a matter without leaving Outlook. It suggests a matter for the open message and can file the copy of a message you send.
 
-        In Outlook, open the add-in and choose **Sign in**. A Togavsu window asks you to
-        connect this device; approve it. While reading a message, the add-in suggests the
-        matter and offers matter and contact search; **File** files the message. While
-        writing a reply, **File sent copy to matter** files the copy you send.
+        ### Install the Outlook add-in for the firm
+
+        1. As an admin, open **Mail** in the sidebar, then **Mail accounts**.
+        2. Under **Outlook add-in**, click **Download manifest.xml**.
+        3. In the Microsoft 365 admin center, deploy that file to the people who should have it. One person can also sideload it in their own Outlook.
+        4. Each person opens the add-in in Outlook, clicks **Sign in**, and approves the device in the Togavsu window.
+
+        Only an admin can download the file. If the add-in can't sign anyone in, the Email module's permission to sign the add-in in may be declined on its card under [Administrative > Modules and marketplace](/admin?tab=modules).
+
+        ### File a message from Outlook
+
+        Open the message in Outlook and open the add-in. Under **Suggested matter**, click the matter it offers. If it's the wrong one, type under **Find a matter** and click the right one. A click files the message at once, with no question first, and the add-in says "Filed to" and the matter. "Already filed to" means it's on that matter already. **Find a contact** only shows matching contacts.
+
+        ### File a copy of a message you send from Outlook
+
+        While you write in Outlook, open the add-in and look under **File sent copy to matter**. Find the matter and click it. The add-in puts the matter's filing address in Bcc, so the sent copy files when the message arrives. Don't remove that Bcc address.
+
+        This needs a connected firm mailbox with the **Filing** role. Without one, the add-in shows an error.
     - id: system-mail
       title: Sending system mail through the firm's mail
-      keywords: [system mail, smtp, routing]
+      keywords: [system mail, smtp, routing, password reset email, notices not sending, outgoing mail, invoice email, send from our address, mail settings, noreply]
       body: |
-        Mail from Togavsu itself (password resets, notices, and invoices) normally goes by the SMTP
-        settings on the admin page. To send it through a connected account instead, mark
-        one account **System mail** on the Mail accounts tab, then turn on **Send Through
-        Email Module** on **Administrative > Notifications and mail**. If that account loses
-        its connection, Togavsu sends by SMTP again, as long as the SMTP settings are filled in.
+        Mail from Togavsu itself, such as password resets, notices, and invoices, normally goes by the SMTP settings on the admin page. You can send it through one of the firm's connected mailboxes instead, so it comes from an address clients know.
+
+        ### Send Togavsu's own mail from a firm mailbox
+
+        1. As an admin, open **Mail** in the sidebar, then **Mail accounts**.
+        2. Press **System mail** on the account to use. It then shows a **system mail** tag. Only one account has it, and it can't be a court account.
+        3. Open [Administrative > Notifications and mail](/admin?tab=mail).
+        4. Turn on Send through email module and save.
+
+        Keep the SMTP settings filled in. If the marked mailbox loses its connection, Togavsu sends by SMTP again, and only if those settings are there. If you decline the Email module's permission to send system mail, Togavsu keeps using SMTP.
+
+        ### Get a summary of what was filed
+
+        An admin can have Togavsu email a list of what it filed. On the Email card under [Administrative > Modules and marketplace](/admin?tab=modules), type the addresses in Filing summary recipients, with commas between them, and save. A summary goes out at most once every 60 minutes by default, only when something was filed. It lists each matter, the messages filed to it, and how much unfiled mail is waiting. Leave the box empty to get none.
     - id: agents
       title: Agent endpoints
       keywords: [api, agent, openapi]
